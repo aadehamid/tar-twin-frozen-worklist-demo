@@ -14,7 +14,7 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 from twin import analyst_guards, matcher, planning_answers
-from twin.app import create_app
+from world_bundle_example import planning_app
 from twin.auth import AuthenticatedMember
 from twin.matcher import AiClientConfig, clear_ai_cache
 from twin.planning_evidence import PlanningQuestion
@@ -52,7 +52,7 @@ def _said(ans: dict) -> str:
 def synced_app():
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("DEMO_OPEN_ACCESS", "true")
-        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app = planning_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
         return app
 
@@ -119,12 +119,13 @@ def live_env(synced_app, monkeypatch, request):
 
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
     monkeypatch.setenv("TWIN_PLANNING_AI_ONLY", "true")
-    monkeypatch.setattr(AiClientConfig, "from_env", staticmethod(fake_from_env))
+    # Only the in-process model double can see these invented fixtures.
+    monkeypatch.setattr("twin.app._planning_config", lambda **_: fake_from_env())
     monkeypatch.setattr("twin.app.resolve_authenticated_member", fake_member)
     monkeypatch.setattr(planning_answers, "call_live_decider", fake_decider)
     monkeypatch.setattr(planning_answers, "call_live_ai_chat", fake_chat)
 
-    app = create_app(scenario_dir=ROOT / "data/scenario", impactweb_client=FakeReader(), auth_mode="local")
+    app = planning_app(scenario_dir=ROOT / "data/scenario", impactweb_client=FakeReader(), auth_mode="local")
     monkeypatch.setattr(app.state.sync_engine, "planning_snapshot", synced_app.state.sync_engine.planning_snapshot)
     with TestClient(app, headers={"Authorization": "Bearer test"}) as client:
         yield client, state_cfg

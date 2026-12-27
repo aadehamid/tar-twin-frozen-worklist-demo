@@ -170,7 +170,7 @@ def test_monitoring_counts_name_the_observation_and_distinguish_unknown_events(q
     withheld(question("How many critical ones?", events))
     withheld(question("Which had the most?", events))
     withheld(question("How many hours were critical?", current))
-    assert "730" in said(question("How many cumulative IOW excursion hours for PT-5109?"))
+    assert "728" in said(question("How many cumulative IOW excursion hours for PT-5109?"))
 
 
 def test_replacing_a_dimension_and_breaking_down_its_leader_use_distinct_populations(question, site):

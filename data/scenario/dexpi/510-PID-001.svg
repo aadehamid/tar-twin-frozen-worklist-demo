@@ -33,7 +33,7 @@
   <rect x="0" y="0" width="1200" height="720" fill="#ffffff"/>
   <rect class="border" x="10" y="10" width="1180" height="700"/>
   <text x="28" y="32" font-size="15" font-weight="700">FEED FILTRATION, SURGE AND CHARGE PUMPS</text>
-  <text x="28" y="48" class="small">PROCESS BASIS: 42,000 bbl/d feed, 66.092777 kg/s, 33.8 API, 1.35 wt% sulfur</text>
+  <text x="28" y="48" class="small">Design feed · 42,000 bbl/d, 66.092777 kg/s, 33.8 API, 1.35 wt% sulfur</text>
   <text x="28" y="62" class="small">85 wt% straight-run gas oil + 15 wt% light cycle oil. Flow direction is left to right unless arrowed otherwise.</text>
 
   <g id="OPC_11">

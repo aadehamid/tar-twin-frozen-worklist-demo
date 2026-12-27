@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a bundle of the PPC world and print what the Twin reads from it.
 
-Usage: open_world_bundle.py FOLDER [--sha256 DIGEST]
+Usage: open_world_bundle.py FOLDER [--sha256 DIGEST] [--check-only]
 The digest comes from data/upstream/world-bundle/lock.json. Pass one only to try a new bundle
 before it is pinned.
 """
@@ -21,12 +21,16 @@ def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check a world bundle and print its Unit 5A.")
     parser.add_argument("folder", type=Path)
     parser.add_argument("--sha256", help="the digest of the manifest, to try a bundle that is not pinned")
+    parser.add_argument("--check-only", action="store_true", help="Print only whether a private candidate verifies")
     given = parser.parse_args(arguments)
     try:
         found = world_bundle.open_unit5a(given.folder, given.sha256)
     except (world_bundle.consumer.BundleRefused, OSError) as error:
-        print(f"refused: {error}", file=sys.stderr)
+        print("Unit 5A bundle refused." if given.check_only else f"refused: {error}", file=sys.stderr)
         return 1
+    if given.check_only:
+        print("Unit 5A bundle verified.")
+        return 0
     scenario = json.loads((world_bundle.UPSTREAM.parent / "scenario" / "scenario-config.json").read_text(encoding="utf-8"))
     print(json.dumps({
         "bundle_version": found.bundle_version, "world_version": found.world_version,

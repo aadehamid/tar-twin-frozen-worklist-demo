@@ -1,10 +1,11 @@
 import React from "react";
-import type { BaselineSummary, KpisSummary, ValuePanelData } from "../types";
+import { OperatingHistory } from "./OperatingHistory";
+import { basisLabel, dailyMargin, money } from "../operatingHistory";
+import type { BaselineSummary, KpisSummary } from "../types";
 
-interface BaselineKpisViewProps {
+interface BaselineKpisViewProps extends React.ComponentProps<typeof OperatingHistory> {
   baseline: BaselineSummary | null;
   kpis: KpisSummary | null;
-  valuePanel: ValuePanelData | null;
   onOpenPlanning: (view: "jobpacks" | "execution") => void;
   onOpenRaiseModal: (tag: string) => void;
 }
@@ -15,6 +16,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
   valuePanel,
   onOpenRaiseModal,
   onOpenPlanning,
+  ...history
 }) => {
   const frozenRatePct =
     baseline?.frozen_match_rate != null ? `${(baseline.frozen_match_rate * 100).toFixed(1)}%` : "n/a";
@@ -100,6 +102,8 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
         </div>
       </div>
 
+      <OperatingHistory valuePanel={valuePanel} {...history} />
+
       {/* 3.1 Pilot Measures Panel */}
       <section className="surface-panel" style={{ marginBottom: "1rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "0.75rem", flexWrap: "wrap", marginBottom: "0.65rem" }}>
@@ -153,7 +157,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
             {kpis.scope_growth_benchmark.comparison_status === "requires_freeze"
               ? "Ranking needs a frozen list with positive hours and a comparable observation period."
               : "No comparable peer period is available for ranking."}
-            {" "}The unvalidated planning model uses ${kpis.scope_growth_benchmark.ppc_lp_lpo_usd_per_day.toLocaleString()} per outage day.
+            {" "}LP margin at risk · {dailyMargin(kpis.scope_growth_benchmark.ppc_lp_lpo_usd_per_day)}.
             A change in labor hours alone cannot establish a change in outage duration.
           </p>
         )}
@@ -202,9 +206,15 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
                   ))}
                 </div>
                 <div style={{ fontSize: "var(--text-sm)", color: "var(--ink-secondary)", marginBottom: "0.6rem" }}>
-                  Non-intrusive inspection (NII) deferral candidates:{" "}
+                  Non-intrusive inspection (NII) review at {kpis.as_of_month} ·{" "}
                   <strong className="mono tone-code">
-                    {kpis.rbi_and_nii_summary.nii_candidate_count} item(s) · {kpis.rbi_and_nii_summary.nii_deferral_hours.toLocaleString()} h (${kpis.rbi_and_nii_summary.nii_deferral_cost_usd.toLocaleString()})
+                    {kpis.rbi_and_nii_summary.nii_candidate_count == null ? "Not established" : (
+                      <>
+                        {kpis.rbi_and_nii_summary.nii_candidate_count} item(s) ·{" "}
+                        {kpis.rbi_and_nii_summary.nii_deferral_hours?.toLocaleString()} h
+                        {" "}(${kpis.rbi_and_nii_summary.nii_deferral_cost_usd?.toLocaleString()})
+                      </>
+                    )}
                   </strong>
                 </div>
                 {kpis.rbi_and_nii_summary.nii_candidates.length > 0 && (
@@ -212,7 +222,7 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
                     {kpis.rbi_and_nii_summary.nii_candidates.map((c) => (
                       <div key={c.request_id}>
                         <span className="mono tone-code">{c.request_id}</span> ({c.tag}): {c.title} ·{" "}
-                        <span className="mono">{c.estimate_hours} h</span>
+                        <span className="mono">{c.estimate_hours} h</span> · {basisLabel(c.value_basis)}
                       </div>
                     ))}
                   </div>
@@ -245,8 +255,8 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
             {kpis?.critical_path_summary && (
               <div className="notice warn" style={{ marginBottom: "0.65rem" }}>
                 <strong>Driver path:</strong> {kpis.critical_path_summary.driver_path} ({kpis.critical_path_summary.item_count} jobs,{" "}
-                {kpis.critical_path_summary.total_hours.toLocaleString()} h). Each day of slip costs{" "}
-                <strong className="mono">${kpis.critical_path_summary.lpo_usd_per_day.toLocaleString()}/day</strong> (PPC Refinery A Pyomo LP).
+                {kpis.critical_path_summary.total_hours.toLocaleString()} h). PPC margin at risk ·{" "}
+                <strong className="mono">{dailyMargin(kpis.critical_path_summary.lpo_usd_per_day)}</strong>
               </div>
             )}
             {kpis?.one_in_one_out_offsets && kpis.one_in_one_out_offsets.length > 0 && (
@@ -407,32 +417,26 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
                   ? `${valuePanel.measured_in_demo.post_freeze_growth_hours >= 0 ? "+" : ""}${valuePanel.measured_in_demo.post_freeze_growth_hours.toLocaleString()} hrs`
                   : "Awaiting baseline"}
               </dd>
-              {valuePanel.ppc_lp_economics && (
-                <>
-                  <dt>PPC margin at risk</dt>
-                  <dd className="mono tone-code">
-                    ${valuePanel.ppc_lp_economics.ppc_lp_lpo_usd_per_day.toLocaleString()}/day (0.3 day = $
-                    {valuePanel.ppc_lp_economics.duration_0_3_day_ppc_usd.toLocaleString()}) · Unvalidated assumption
-                  </dd>
-                </>
-              )}
-              {valuePanel.catalyst_aging?.current_wabt_c && (
-                <>
-                  <dt>WM-3 Catalyst</dt>
-                  <dd className="mono">
-                    {valuePanel.catalyst_aging.current_wabt_c} C / {valuePanel.catalyst_aging.eor_wabt_c} C EOR (
-                    {valuePanel.catalyst_aging.remaining_run_hours?.toLocaleString()} h left)
-                  </dd>
-                </>
-              )}
-              {valuePanel.hydrogen_ot?.ot_tag && (
-                <>
-                  <dt>OT H2 meter</dt>
-                  <dd className="mono">
-                    {valuePanel.hydrogen_ot.ot_tag} ({valuePanel.hydrogen_ot.makeup_h2_t_day?.toFixed(1)} t/day)
-                  </dd>
-                </>
-              )}
+              <dt>Outage margin</dt>
+              <dd className="mono tone-code">
+                {dailyMargin(valuePanel.ppc_lp_economics.ppc_lp_lpo_usd_per_day)}
+                {valuePanel.ppc_lp_economics.ppc_lp_lpo_provenance === "DERIVED" && " · Derived from PPC LP"}
+              </dd>
+              <dt>Planned outage exposure</dt>
+              <dd className="mono">
+                {valuePanel.ppc_lp_economics.planned_duration_days == null ? "Not established" : (
+                  <>
+                    {money(valuePanel.ppc_lp_economics.planned_outage_lpo_usd)}
+                    {" · "}{valuePanel.ppc_lp_economics.planned_duration_days} planned days.
+                    {" "}Actual duration is not established.
+                  </>
+                )}
+              </dd>
+              <dt>Workshop assumption</dt>
+              <dd className="mono">
+                {dailyMargin(valuePanel.ppc_lp_economics.workshop_default_lpo_usd_per_day)}
+                {" · "}{valuePanel.ppc_lp_economics.workshop_default_lpo_provenance}
+              </dd>
             </dl>
           </section>
         </div>

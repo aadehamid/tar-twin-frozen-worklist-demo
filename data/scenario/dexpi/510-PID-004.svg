@@ -15,7 +15,7 @@
   </defs>
   <rect width="1200" height="720" fill="#ffffff"/><rect class="border" x="10" y="10" width="1180" height="700"/>
   <text x="28" y="30" font-size="15" font-weight="700">RECYCLE GAS AND MAKEUP HYDROGEN COMPRESSION</text>
-  <text x="28" y="45" class="small">Recycle gas: 85 mol% H2, 4.85 kg/s compressor mass flow. Discharge split: 3.948879 kg/s to feed and 0.901121 kg/s to quench.</text>
+  <text x="28" y="45" class="small">Design basis · Recycle gas is 85 mol% H2 at 4.85 kg/s. Discharge splits into 3.948879 kg/s for feed and 0.901121 kg/s for quench.</text>
 
   <g id="OPC_32"><polygon class="h2" points="30,232 56,232 56,226 68,240 56,254 56,248 30,248 30,232" fill="#ffffff"/><text x="28" y="218" font-size="10" font-weight="700">OPC-32</text><text x="28" y="227" class="small">HP GAS FROM D-5102</text></g>
   <path class="h2" d="M68 240 H120" marker-end="url(#flowH2)"/><text x="66" y="261" class="lineLabel">8&quot;-G-4001-15A1</text>

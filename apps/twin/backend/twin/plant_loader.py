@@ -442,6 +442,7 @@ def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
                     "functional_location": eq["functional_location"],
                     "area": eq["area"],
                     "sheet": eq["sheet"],
+                    "condition_basis": "DESIGN_REFERENCE",
                     "operating_pressure_barg": eq["operating_pressure_barg"],
                     "design_pressure_barg": eq["design_pressure_barg"],
                     "operating_temp_c": eq["operating_temp_c"],

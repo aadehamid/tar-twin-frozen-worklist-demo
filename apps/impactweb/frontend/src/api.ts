@@ -113,7 +113,6 @@ export interface ScenarioConfig {
   ot_h2_tag: string;
   planned_duration_days: number;
   budget_target_usd: number;
-  ppc_lp_lpo_usd_per_day: number;
   workshop_default_lpo_usd_per_day: number;
   workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
   areas: string[];
@@ -121,6 +120,7 @@ export interface ScenarioConfig {
 }
 
 export interface SupportingDocumentItem {
+  archive_only?: boolean;
   id: string;
   filename: string;
   title: string;

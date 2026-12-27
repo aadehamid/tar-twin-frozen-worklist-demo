@@ -20,7 +20,7 @@ if str(TWIN_BACKEND) not in sys.path:
     sys.path.insert(0, str(TWIN_BACKEND))
 
 from twin.observable import EvidenceUnavailable
-from twin.app import create_app as create_twin_app  # noqa: E402
+from world_bundle_example import planning_app  # noqa: E402
 from twin.graph_store import ALLOWED_NODE_LABELS, ALLOWED_REL_TYPES  # noqa: E402
 from twin.job_packs_erp import ErpClient  # noqa: E402
 
@@ -43,7 +43,7 @@ def _auth_headers(sub: str = "usr-planner", email: str = "j.planner@demo.local")
 
 
 def _make_client(*, db_path: Path | None = None, auth_mode: str = "local", jwt_secret: str = TEST_JWT_SECRET) -> TestClient:
-    app = create_twin_app(
+    app = planning_app(
         scenario_dir=REPO_ROOT / "data" / "scenario",
         shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
         wave_b_db_path=db_path,
@@ -379,12 +379,16 @@ def test_slice_b1_b2_auth_membership_enforced_when_open_access_disabled(monkeypa
 
 
 def test_slice_b2_monte_carlo_clean_base_api579_kit_validation_cutoff_and_offline_script(tmp_path):
-    # 1) Offline modeling script runs with zero API keys and writes valid deterministic synthetic predictions
+    # 1) The old predictions can only be regenerated as an explicit archival replay.
     out_file = tmp_path / "discovery-predictions.json"
+    refused = subprocess.run([sys.executable, str(REPO_ROOT / "jobs" / "train_discovery_tabpfn.py"),
+                              "--output", str(out_file)], capture_output=True, text=True)
+    assert refused.returncode and "--archive" in refused.stderr and not out_file.exists()
     subprocess.run(
         [
             sys.executable,
             str(REPO_ROOT / "jobs" / "train_discovery_tabpfn.py"),
+            "--archive",
             "--data-dir",
             str(REPO_ROOT / "data"),
             "--output",
@@ -398,6 +402,8 @@ def test_slice_b2_monte_carlo_clean_base_api579_kit_validation_cutoff_and_offlin
     )
     preds = json.loads(out_file.read_text(encoding="utf-8"))
     assert preds["provenance"] == "SYNTHETIC"
+    assert preds["archive_only"] is True
+    assert preds == json.loads((REPO_ROOT / "data/scenario/discovery-predictions.json").read_bytes())
     assert preds["model_backend"] == "deterministic_local_fallback"
     by_eq_pred = {r["equipment_tag"]: r for r in preds["asset_predictions"]}
     assert by_eq_pred["H-5101"]["discovery_probability"] > by_eq_pred["D-5104"]["discovery_probability"]
@@ -452,7 +458,7 @@ def test_slice_b2_monte_carlo_clean_base_api579_kit_validation_cutoff_and_offlin
     risk_t12 = r_t12.json()
     assert risk_t12 == risk_t12_before
     assert risk_t12["monte_carlo"]["p80_cost_usd"] < mc["p80_cost_usd"]
-    assert risk_t12["model_predictions"]["cutoff_status"] == "withheld_before_t0_snapshot"
+    assert risk_t12["model_predictions"]["cutoff_status"] == "not_established"
     assert risk_t12["model_predictions"]["asset_predictions"] == []
     assert risk_t12["logged_discovery_cases"] == []
     assert risk_t12["visible_discovery_case_count"] == 0

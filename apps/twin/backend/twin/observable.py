@@ -10,6 +10,7 @@ import httpx
 
 from twin.unit5a_access import ERP_SECTIONS, SCHEDULE_SECTIONS, delivered, instant
 from twin.contracts import ConnectorEnvelope, UpstreamV2BundleLoader
+from twin.world_bundle import ECONOMICS, ERP, OT, SCHEDULE, WORKFORCE, Unit5A
 
 MONTH_PATTERN = r"^T-(?:[0-9]|1[012])$"
 VALID_MONTH_LABELS = tuple(f"T-{m}" for m in range(12, -1, -1))
@@ -41,15 +42,9 @@ def _parse_aware_utc(raw: Any) -> datetime | None:
 
 def _delivered_row(row: dict, dataset: str, issues: frozenset[str]) -> dict | None:
     if dataset == "ot":
-        # Leave invalid stamps for the telemetry completeness check. It counts
-        # rejected points and cannot infer an inspection alternative from them.
-        points = [p for p in row["points"] if not isinstance(p, dict)
-                  or _parse_aware_utc(p.get("published_at_utc")) is None or p["published_at_utc"] in issues]
-        if row.get("published_at_utc") not in issues and not any(
-            isinstance(p, dict) and p.get("published_at_utc") in issues for p in points
-        ):
+        if row.get("published_at_utc") not in issues:
             return None
-        row = {**row, "points": points}
+        row = {**row, "points": [p for p in row["points"] if p.get("published_at_utc") in issues]}
         if row.get("assessment_published_at_utc") not in issues:
             for key in ("assessment_published_at_utc", "nii_rationale", "recommended_scope_action"):
                 row.pop(key, None)
@@ -63,8 +58,11 @@ def _delivered_row(row: dict, dataset: str, issues: frozenset[str]) -> dict | No
 class ObservableClient:
     def __init__(
         self, *, data_dir: Path, live_ppc_url: str | None = None, ppc_session_token: str | None = None,
+        world: Unit5A | None = None, world_mode: str = "not_established",
         http_client: httpx.Client | None = None, ppc_role: str = "Planner", observable_reader: Any | None = None, http_timeout: float = 2.0,
     ) -> None:
+        self.world = world
+        self.world_mode = world_mode
         self.data_dir = Path(data_dir)
         self.live_ppc_url = live_ppc_url.rstrip("/") if live_ppc_url else None
         self.ppc_session_token = (ppc_session_token or "").strip()
@@ -78,7 +76,8 @@ class ObservableClient:
     def live(self) -> bool:
         return self.live_ppc_url is not None or self._observable_reader is not None
 
-    def cutoff(self, month: str) -> tuple[str, datetime]:
+    def observation_date(self, month: str) -> tuple[str, datetime]:
+        """The D23 clock is independent of a particular export's evidence ceiling."""
         if month not in VALID_MONTH_LABELS:
             raise ValueError(f"Invalid as_of_month {month!r}")
         timeline = self._v2_loader.ot.get("timeline_months")
@@ -93,10 +92,20 @@ class ObservableClient:
             raise EvidenceUnavailable("Missing observation date")
         return raw, instant
 
+    def cutoff(self, month: str) -> tuple[str, datetime]:
+        raw, instant = self.observation_date(month)
+        if self.world:
+            bound = _parse_aware_utc(self.world.observable_cutoff)
+            if bound is None:
+                raise EvidenceUnavailable("Missing bundle cutoff")
+            if bound < instant:
+                return self.world.observable_cutoff, bound
+        return raw, instant
+
     def _query(self, dataset: str, cutoff: str) -> list[dict]:
         if not self.ppc_session_token:
             raise EvidenceUnavailable("A PPC session is required")
-        params = dict(schema="historian" if dataset == "ot" else "evidence", unit_id="5A",
+        params = dict(schema="evidence", unit_id="5A",
                       dataset=dataset, requested_role=self.ppc_role, as_of_utc=cutoff)
         try:
             if self._observable_reader is not None:
@@ -123,8 +132,23 @@ class ObservableClient:
         except Exception:
             raise EvidenceUnavailable(f"PPC {dataset} unavailable for this session") from None
 
+    def projection(self, dataset: str) -> dict:
+        """Use issued design and planning registers when no new projection is configured."""
+        if self.world:
+            if self.ppc_role not in self.world.roles:
+                return {}
+            if dataset == "people":
+                # The dated authorities and contractors are D23 reference data.
+                return {**self._v2_loader.people, "craft_daily_caps": self.world.slices[WORKFORCE]["craft_daily_caps"]}
+            return self.world.slices[{"ot": OT, "schedule": SCHEDULE, "erp": ERP}[dataset]]
+        if dataset == "ot":
+            return {}
+        return getattr(self._v2_loader, dataset)
+
     def _project(self, dataset: str) -> list[dict]:
-        doc = getattr(self._v2_loader, dataset)
+        doc = self.projection(dataset)
+        if not doc:
+            return []
         if dataset == "people":
             return [doc]
         if dataset == "ot":
@@ -132,7 +156,7 @@ class ObservableClient:
         out = []
         for section in SECTIONS[dataset]:
             if section == "header":
-                records = [{k: doc[k] for k in HEADER_FIELDS}]
+                records = [{k: doc[k] for k in HEADER_FIELDS if k in doc}]
             elif section == "economics":
                 records = [doc[section]]
             else:
@@ -140,24 +164,34 @@ class ObservableClient:
             out.extend({**row, "_section": section} for row in records)
         return out
 
+    def delivery_receipts(self, dataset: str, cutoff: datetime) -> frozenset[str]:
+        try:
+            policy = self._v2_loader.manifest["access_history"]
+            principal = policy["offline_principals"][self.ppc_role]
+            return delivered(policy, principal, self.ppc_role, dataset, cutoff)
+        except (KeyError, TypeError, ValueError, PermissionError):
+            raise EvidenceUnavailable("PPC access unavailable for this observation") from None
+
     def rows(self, dataset: str, month: str, *, include: Callable[[dict], bool] | None = None) -> list[dict]:
         """Preserve an empty authorized result. Only offline mode reads local rows."""
         if self.ppc_role not in ROLES:
             raise EvidenceUnavailable("Unknown PPC role")
         ts, cutoff = self.cutoff(month)
-        if self.live:
+        if dataset == "ot" and not self.world:
+            return []
+        if self.world and self.ppc_role not in self.world.roles:
+            return []
+        if self.live and not self.world:
             rows = self._query(dataset, ts)
         else:
-            try:
-                policy = self._v2_loader.manifest["access_history"]
-                principal = policy["offline_principals"][self.ppc_role]
-                issues = delivered(policy, principal, self.ppc_role, dataset, cutoff)
-            except (KeyError, TypeError, ValueError, PermissionError):
-                raise EvidenceUnavailable("PPC access unavailable for this observation") from None
+            issues = self.delivery_receipts(dataset, cutoff)
             rows = self._project(dataset)
         out = []
         for record in rows:
             section = record.get("_section")
+            if dataset == "schedule" and section == "economics" and not self.world:
+                # An issued plan can establish dates without supplying the current LP result.
+                continue
             if dataset in SECTIONS and section not in SECTIONS[dataset]:
                 raise EvidenceUnavailable("Unexpected PPC record section")
             if record.get("unit_id", "5A") != "5A" or record.get("site_code", "SITE-REF-A") != "SITE-REF-A":
@@ -174,7 +208,7 @@ class ObservableClient:
                 dataset == "ot" or section in {"purchase_orders", "metadata", "activities"}
             ):
                 raise EvidenceUnavailable("Missing PPC record permissions")
-            if not self.live:
+            if not self.live or self.world:
                 record = _delivered_row(record, dataset, issues)
                 if record is None:
                     continue
@@ -187,6 +221,9 @@ class ObservableClient:
                     raise EvidenceUnavailable("Missing PPC publication date")
                 if pub > cutoff:
                     continue
+            if self.world and dataset == "schedule" and section == "economics":
+                # Preserve the publisher's supporting artifact as a separate reference.
+                record = {**record, "lp_source": f"World Model v2 · {self.world.bundle_version} · {ECONOMICS}"}
             if include is None or include(record):
                 out.append(copy.deepcopy(record))
         return out
@@ -206,6 +243,17 @@ class ObservableClient:
     def provenance(self, dataset: str, month: str) -> dict:
         source = {"schedule": "p6", "ot": "ot", "erp": "erp"}[dataset]
         ts, _ = self.cutoff(month)
+        if self.world:
+            live = self.world_mode == "live"
+            envelope = ConnectorEnvelope(
+                source_system=f"ppc_world_model_v2_{source}", data_mode="ppc_live" if live else "ppc_projection_v2",
+                source_record_id=f"unit5a-{dataset}:{month}", source_updated_at=ts,
+                source_revision=f"{self.world.bundle_version}:{self.world.manifest_sha256[:12]}",
+            )
+            return {"live_source_status": "connected" if live else "projection_configured",
+                    "live_source_error": None, "envelope": envelope.model_dump()}
+        if dataset == "ot":
+            return {"live_source_status": "not_established", "live_source_error": None, "envelope": None}
         if self.live:
             suffix = "observable_reader" if self._observable_reader is not None else "live"
             envelope = ConnectorEnvelope(source_system=f"ppc_{source}_{suffix}", data_mode="ppc_live",

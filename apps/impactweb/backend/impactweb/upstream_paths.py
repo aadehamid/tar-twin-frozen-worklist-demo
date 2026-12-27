@@ -49,15 +49,6 @@ def resolve_equipment_master_path(scenario_dir: Path) -> Path:
     return scenario_dir / "equipment-master.json"
 
 
-def resolve_process_basis_path(scenario_dir: Path) -> Path:
-    upstream = resolve_upstream_unit5a_dir(scenario_dir)
-    if upstream is not None:
-        cand = upstream / "plant" / "process-basis.json"
-        if cand.is_file():
-            return cand
-    return scenario_dir / "process-basis.json"
-
-
 def resolve_battery_limit_map_path(scenario_dir: Path) -> Path | None:
     upstream = resolve_upstream_unit5a_dir(scenario_dir)
     if upstream is not None:
@@ -98,6 +89,17 @@ def _short_text_preview(path: Path, max_chars: int = 600) -> str:
     except OSError:
         return ""
     return raw[:max_chars]
+
+
+def _mark_archive(doc: dict[str, Any]) -> dict[str, Any]:
+    """Keep the original bytes available only as explicit archive downloads."""
+    if doc.get("stage") != 2 and doc.get("id") not in {"DOC-PDF-01", "DOC-PDF-03"} and not str(doc.get("id", "")).startswith("ART-U5A-"):
+        return doc
+    note = ("This document belongs to the Unit 5A archive. Use World Model v2 for operating history, "
+            "including temperatures, diesel sulfur and catalyst life.")
+    title = str(doc.get("title", doc["id"])).removeprefix("Archive · ")
+    return {**doc, "archive_only": True, "title": "Archive · " + title, "category": "Unit 5A archive",
+            "summary": note, "preview_text": note}
 
 
 def load_supporting_documents_index(scenario_dir: Path) -> list[dict[str, Any]]:
@@ -171,13 +173,13 @@ def load_supporting_documents_index(scenario_dir: Path) -> list[dict[str, Any]]:
                 }
             )
         docs.sort(key=lambda d: (int(d["stage"]), str(d["authored_at"]), str(d["id"])))
-        return docs
+        return [_mark_archive(doc) for doc in docs]
 
     idx_path = scenario_dir / "documents" / "index.json"
     if not idx_path.is_file():
         return []
     payload = json.loads(idx_path.read_text(encoding="utf-8"))
-    return list(payload.get("documents", []))
+    return [_mark_archive(doc) for doc in payload.get("documents", [])]
 
 
 def resolve_supporting_document_path(scenario_dir: Path, filename: str) -> Path | None:

@@ -75,14 +75,14 @@ def test_scenario_config_anchors_ppc_refinery_a_unit_5a():
     assert cfg["envelope_prefix"] == "ENV-510"
     assert cfg["sheet_prefix"] == "510-PID"
     assert cfg["ot_h2_tag"] == "REFA.DHT.FI_5101.PV"
-    assert cfg["ppc_lp_lpo_usd_per_day"] == 1_979_059
+    assert "ppc_lp_lpo_usd_per_day" not in cfg
     assert cfg["workshop_default_lpo_usd_per_day"] == 2_000_000
     assert cfg["ap_networks_benchmarks"]["industry_avg_scope_growth_pct"] == 19.0
     assert cfg["ap_networks_benchmarks"]["top_quartile_scope_growth_pct"] == 7.0
     assert tuple(cfg["sheets"]) == EXPECTED_SHEETS
 
 
-def test_process_basis_matches_ppc_eq07_wm3_and_pyomo_lp_lpo():
+def test_archived_process_basis_matches_original_issue():
     basis = _load("process-basis.json")
     assert basis["event_id"] == "TAR-5A-2028"
     assert basis["unit"] == "Unit 5A Diesel Hydrotreater"
@@ -308,7 +308,13 @@ def test_docs_record_hybrid_split_and_d18():
     assert "## D23." in decisions
     assert "## D24." in decisions
     assert "## D25." in decisions
-    assert "D1 to D25" in agents
+    assert "D1 to D26" in agents
+    d26 = decisions.split("## D26.", 1)[1]
+    answer = (REPO_ROOT / "docs/answers/2026-12-26-unit5a-history.md").read_text(encoding="utf-8")
+    direction = "Please go ahead and make World Model v2 hold the only current Unit 5A history."
+    assert direction in d26 and direction in answer
+    assert "amended by D26" in decisions.split("## D21.", 1)[1].split("## D22.", 1)[0]
+    assert "amended by D26" in decisions.split("## D22.", 1)[1].split("## D23.", 1)[0]
     assert "docs/beyond-workshop-value.md" in readme
     assert "v1.0-workshop-baseline" in beyond
     assert_synthetic_text(beyond)
@@ -323,7 +329,7 @@ def test_supporting_documents_and_six_enhancements_api_contracts(tmp_path: Path)
         sys.path.insert(0, str(twin_backend))
 
     from impactweb.app import create_app as create_iw_app
-    from twin.app import create_app as create_twin_app
+    from world_bundle_example import SCHEDULE, example_app, planning_files
 
     iw_app = create_iw_app(
         database_url=f"sqlite:///{(tmp_path / 'iw_u5a.db').as_posix()}",
@@ -337,30 +343,46 @@ def test_supporting_documents_and_six_enhancements_api_contracts(tmp_path: Path)
     iw_docs = iw_cli.get("/api/v1/documents").json()
     assert len(iw_docs) == 18
     assert iw_cli.get("/api/v1/documents/email-01-c5101-nozzle-n3-late-add.eml").status_code == 200
-    assert iw_cli.get("/api/v1/documents/memo-wm3-catalyst-eor-r5101-r5102.pdf").status_code == 200
-    plotly_resp = iw_cli.get("/api/v1/documents/art-u5a-02-plotly.html")
-    assert plotly_resp.status_code == 200
-    assert "sandbox" in plotly_resp.headers.get("content-security-policy", "")
-    assert iw_cli.get("/api/v1/documents/art-u5a-08-otjson.json").status_code == 200
+    def check_archives(client):
+        index = client.get("/api/v1/documents").json()
+        archived = [r for r in index if r.get("archive_only")]
+        assert len(archived) == 10
+        assert {"DOC-PDF-01", "DOC-PDF-03"} <= {r["id"] for r in archived}
+        assert all("Archive" in r["title"] and "World Model v2" in r["summary"] for r in archived)
+        assert all("382.1" not in json.dumps(row) and "1,644" not in json.dumps(row) for row in index)
+        for row in archived:
+            path = "/api/v1/documents/" + row["filename"]
+            assert client.get(path).status_code == 410
+            raw = client.get(path, params={"archive": "true"})
+            assert raw.status_code == 200
+            assert raw.headers["content-disposition"].startswith('attachment; filename="archive-unit5a-v1-')
+            assert hashlib.sha256(raw.content).hexdigest() == row["sha256"]
+            if row["filename"].endswith(".html"):
+                assert raw.headers.get("content-security-policy") == "sandbox"
+    check_archives(iw_cli)
     assert iw_cli.get("/api/v1/documents/..%2Fmanifest.json").status_code in {400, 404}
 
-    tw_app = create_twin_app(
+    files = planning_files()
+    daily = files[SCHEDULE]["economics"]["lp_daily_outage_margin_usd"]
+    tw_app = example_app(
+        files=files,
         scenario_dir=SCENARIO_DIR,
         shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
         auth_mode="local",
         jwt_secret="test-secret-u5a",
     )
     tw_cli = TestClient(tw_app)
+    check_archives(tw_cli)
     assert tw_cli.post("/api/v1/sync?exercise_id=EX-DEMO").status_code == 200
     assert tw_cli.get("/api/v1/scenario/config").json()["unit_id"] == "5A"
-    assert tw_cli.get("/api/v1/process-basis").json()["lpo_economics"]["ppc_lp_lpo_usd_per_day"] == 1_979_059
+    assert tw_cli.get("/api/v1/process-basis").json()["lpo_economics"]["ppc_lp_lpo_usd_per_day"] == daily
     tw_docs = tw_cli.get("/api/v1/documents?tag=C-5101").json()
     assert len(tw_docs) >= 2
     assert tw_cli.get("/api/v1/documents/unit-5a-master-blinds-list.csv").status_code == 200
     assert tw_cli.get("/api/v1/documents/..%2Fscenario-config.json").status_code in {400, 404}
 
     kpis = tw_cli.get("/api/v1/kpis?exercise_id=EX-DEMO").json()
-    assert kpis["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] == 1_979_059
+    assert kpis["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] == daily
     assert kpis["scope_growth_benchmark"]["ap_networks_avg_pct"] == 19.0
     assert kpis["scope_growth_benchmark"]["top_quartile_pct"] == 7.0
     assert kpis["cold_eyes_checklist"]["total_gates"] == 5

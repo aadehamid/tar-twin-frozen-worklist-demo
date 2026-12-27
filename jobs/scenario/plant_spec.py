@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 from scenario.schemas import (
     ApNetworksBenchmarks,
     BatteryLimits,
@@ -74,12 +71,6 @@ MAJOR_SPECS: list[tuple[str, str, str, str, str, float, float, float, float, str
 ]
 
 
-def _ppc_economics() -> dict:
-    """Return PPC's planning economics from the frozen copy. This package authors no figure of its own for them."""
-    path = Path(__file__).resolve().parents[2] / "data" / "upstream" / "unit5a-v1" / "plant" / "process-basis.json"
-    return json.loads(path.read_text(encoding="utf-8"))["lpo_economics"]
-
-
 def build_scenario_config() -> ScenarioConfig:
     return ScenarioConfig(
         enterprise="Pearland Petroleum Corporation",
@@ -99,7 +90,6 @@ def build_scenario_config() -> ScenarioConfig:
         ot_h2_tag="REFA.DHT.FI_5101.PV",
         planned_duration_days=28,
         budget_target_usd=22_000_000,
-        ppc_lp_lpo_usd_per_day=_ppc_economics()["ppc_lp_lpo_usd_per_day"],
         workshop_default_lpo_usd_per_day=2_000_000,
         workshop_default_lpo_provenance="SCENARIO_ASSUMPTION",
         ap_networks_benchmarks=ApNetworksBenchmarks(

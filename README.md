@@ -19,14 +19,16 @@ The map connects these five tasks. IMPACT Web owns decisions, the frozen baselin
 1. **Tag registry and match rate.** Scope items in IMPACT Web name their equipment in free text because a code freeze keeps IMPACT Web from adding a tag lookup. The twin resolves each item to a Unit 5A (`510`-series) equipment tag, flags neighboring Pearland unit traps (`4A` FCC, `4B` HCU `K-201`, `5C` Reformer) and retired tags, reports the match rate per site, area, and source group, and sends weak or AI-proposed matches to a review queue. A 7-step mapping trace shows every step from raw IMPACT Web text to the equipment in the twin.
 2. **IMPACT Web read, and optional change requests raised from the twin.** The twin reads each work request's description, driver, RIPT score, API 580/581 RBI metadata, API 571 damage mechanism, T-18 capital IFC status, 2025 lookback repair lock, and estimate through IMPACT Web's public API. Every exercise starts with `twin_write_through` on so a planner can raise a pending change request after freeze through IMPACT Web's own handler (with live One-In, One-Out discretionary offset suggestions), and the DRB approves or rejects it in IMPACT Web. That is the only write. IMPACT Web checks the planner role, the freeze, and the switch. A facilitator or TA manager can switch `twin_write_through` off at any time to demonstrate strict Release One read-only isolation (showing prefilled text to copy into IMPACT Web). Write-through is a demo choice; the real write-back boundary stays open (see [D9](docs/decisions.md)).
 3. **Scope on the plant, Supporting Documents, and natural-language exploration.** Jobs appear on a 2D plot plan, five interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) aligned to pyDEXPI 2.0.1 XML, and an in-browser Relate WASM graph panel. Both IMPACT Web and the Digital Twin include a read-only Supporting Documents viewer for Outlook `.eml` emails, engineering and inspection PDFs, the 2025 Phase 7 Lookback Report, and the 112-valve Master Blinds List. Planners can also type plain-English questions into the native Explore command bar to highlight shared isolation envelopes, duplicates, clusters, or budget cut-line options directly on the workspace.
-4. **Shared-cost clusters and cut-line ranking preview by location.** Isolation, scaffold, and crane-access clusters and cross-discipline duplicate pairs are computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates, and live active scope items so each shared setup is counted once and newly added work requests join clusters automatically. A cut-line ranking preview ranks mandatory drivers first, flags critical-path exposure (`R-5101`/`R-5102` catalyst reload at `$1,979,059/day` PPC LP LPO) and 2025 Lookback temporary-repair expiry locks (`TR-510-01` `510-P-0412` clamp, `TR-510-05` `C-5101` tray clip), and shows above and below the cut line by location without re-estimating individual job Norms.
-5. **Frozen baseline and post-freeze growth.** Check Cold Eyes readiness and review hours against the baseline in IMPACT Web. Pending requests do not add to approved growth. The Twin withholds rankings without a comparable period. PPC’s estimated $1,979,059/day margin and the workshop value assumptions require validation. Neither a proposal nor a budget difference proves realized savings.
+4. **Shared-cost clusters and cut-line ranking preview by location.** Isolation, scaffold, and crane-access clusters and cross-discipline duplicate pairs are computed dynamically from DEXPI isolation envelopes, 2D plot-plan equipment coordinates, and live active scope items so each shared setup is counted once and newly added work requests join clusters automatically. A cut-line ranking preview ranks mandatory drivers first, flags critical-path exposure (`R-5101`/`R-5102` catalyst reload with the dated PPC margin when available) and 2025 Lookback temporary-repair expiry locks (`TR-510-01` `510-P-0412` clamp, `TR-510-05` `C-5101` tray clip), and shows above and below the cut line by location without re-estimating individual job Norms.
+5. **Frozen baseline and post-freeze growth.** Check Cold Eyes readiness and review hours against the baseline in IMPACT Web. Pending requests do not add to approved growth. The Twin withholds rankings without a comparable period. PPC’s dated outage margin and the workshop value assumptions require validation. Neither a proposal nor a budget difference proves realized savings.
 
 ## Upstream bundle and synthetic scenario split
 
-Synthetic data is split cleanly by ownership (see [D18](docs/decisions.md) and [D21](docs/decisions.md)):
+[D26](docs/decisions.md) makes World Model v2 the only source of current operating history. In **Baseline & KPIs**, choose **Operating month** to compare the main reactor, guard reactor, diesel sulfur and estimated remaining life. **View operating trends** opens R-5102 at the same date. A missing bundle, estimate or authorized point leaves the value **Not established**.
 
-- **Vendored upstream PPC `unit5a-v1/` bundle (`data/upstream/unit5a-v1/`):** Read-only baseline authored upstream by PPC and verified by `data/upstream/unit5a-v1/bundle_manifest.json` (30 files, zero-leak scanned, checked by `scripts/verify_upstream_unit5a.py`). Holds the Unit 5A `plant/` slice (`equipment-master.json` with 32 major equipment items, 30 PSVs, 120 valves, 143 instruments including `FI-5101`, `AI-5102`, and `AIC-5102`, and 70 piping segments; `process-basis.json`; `battery-limit-stream-map.json`; and 5 DEXPI 2.0.1 XML sheets), the `ot/` slice (`unit5a-ice-mapping.yaml` with 144 OPC-UA/UNS bindings), and the `context/` slice (18 supporting documents across Stage 1 2025 Lookback, Stage 2 May to June 2026 PPC-018, and Stage 3 2027 to 2028 TAR-5A-2028 plus ECE manifests).
+The workshop at `v1.0-workshop-baseline` retains the original application. In this checkout each source has a separate use.
+
+- **Vendored upstream PPC `unit5a-v1/` bundle (`data/upstream/unit5a-v1/`):** Archived reference authored upstream by PPC and verified by `data/upstream/unit5a-v1/bundle_manifest.json` (30 files, zero-leak scanned, checked by `scripts/verify_upstream_unit5a.py`). Holds the Unit 5A `plant/` slice (`equipment-master.json` with 32 major equipment items, 30 PSVs, 120 valves, 143 instruments including `FI-5101`, `AI-5102`, and `AIC-5102`, and 70 piping segments; `process-basis.json`; `battery-limit-stream-map.json`; and 5 DEXPI 2.0.1 XML sheets), the `ot/` slice (`unit5a-ice-mapping.yaml` with 144 OPC-UA/UNS bindings), and the `context/` slice (18 supporting documents across Stage 1 2025 Lookback, Stage 2 May to June 2026 PPC-018, and Stage 3 2027 to 2028 TAR-5A-2028 plus ECE manifests).
 - **Deterministic TAR scenario (`jobs/scenario/` -> `data/scenario/`):** Owns TAR-specific turnaround scenario JSONs (`seed=20280510`, verified in `data/scenario/manifest.json`): `scenario-config.json`, 2D plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, answer key, clusters and duplicates, 29 late-scope items, and exercise fixtures.
 - **Interactive visual assets (`data/scenario/unstructured-manifest.json`):** Tracks the 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs (`510-PID-001.svg` to `005.svg`) preserving exact `32/32` equipment and `112/112` boundary-valve `<g id="...">` highlight wrappers plus `documents/index.json` preview metadata. Every authored artifact is validated automatically for XML validity, 100% `<g id>` parity, `filter.py` privacy compliance, and zero conflicting numbers or tags.
 
@@ -51,7 +53,7 @@ and when the role received each batch. An active denial takes precedence.
 The parity check below also compares the copy of `unit5a_access.py` with
 PPC's original. Refresh that file and the manifest together.
 
-For a live reader, set
+For the separate legacy ERP and schedule reader, set
 `PPC_OBSERVABLE_API_URL`, `PPC_SESSION_TOKEN` and `PPC_ROLE` on the Twin
 server. Use a role whose access suits everyone in this instance. The server
 requests that role from PPC for every signed-in member. Guest access turns
@@ -60,13 +62,7 @@ to a local file. The application withholds local model predictions and
 offline schedule graph links in live mode. It uses the local item dictionary
 only to describe items on visible purchase orders with matching equipment.
 
-The Twin can also check its Unit 5A against a pinned bundle of the PPC world.
-Set `WORLD_BUNDLE_DIR` to a folder, or `WORLD_BUNDLE_URL` and
-`PPC_SESSION_TOKEN` to a read-only PPC address. A bundle that fails a check
-stops the start. The compose file passes the address only, because a folder on
-the host is not in the container. No bundle is released yet, so leave the
-settings empty. The
-[bundle README](data/upstream/world-bundle/README.md) lists the checks.
+For operating evidence, configure the local Twin with a pinned folder or an authenticated read-only address after PPC issues the bundle. The [bundle contract](data/upstream/world-bundle/README.md) explains both modes. Leave the settings empty while the release pin is pending. The earlier operating files remain archives in either mode. The D23 register supplies the observation calendar, dated grants and receipts. Bundle roles can only narrow access. The local archive downloads in Documents keep the original bytes and carry an archive label.
 
 PPC grants purchase order access to the TAR Manager role. The supporting
 documents have a narrower grant. A manager principal can also request the
@@ -76,7 +72,7 @@ calendar, purchase order timing is unknown.
 
 The PPC planning supplement (PPC PR 156) adds 41 dependencies and 57 planning crews across 26 activities. Its issue is `U5A-NET-01`. The Twin verifies the issue, grants, date, baseline, activity calendar and staffing before using it. The offline copy and the signed PPC Python reader support this supplement. A base-only HTTP reader continues to supply its original views. The Twin withholds additional schedule analysis when that reader cannot provide the supplement.
 
-To check the four views and the planning supplement against the parent reader offline, run
+To check the three planning views and the planning supplement against the parent reader offline, run
 `python scripts/check_planning_parity.py --ppc-root /path/to/pearland-petroleum-corporation`
 with the Twin backend dependencies and the matching PPC checkout. The check
 generates temporary test credentials in memory and sends no network traffic.

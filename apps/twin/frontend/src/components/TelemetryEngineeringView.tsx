@@ -6,9 +6,11 @@ import type {
   IsolationVerifyResponse,
   TelemetryIowResponse,
 } from "../types";
+import { basisLabel, operatingMonths as MONTHS, reading } from "../operatingHistory";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface TelemetryEngineeringViewProps {
+  exerciseId: string;
   asOfMonth: string;
   setAsOfMonth: (month: string) => void;
   selectedTag: string;
@@ -19,10 +21,6 @@ interface TelemetryEngineeringViewProps {
 }
 
 type TriState = "" | "yes" | "no";
-
-const MONTHS = [
-  "T-12", "T-11", "T-10", "T-9", "T-8", "T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "T-0",
-];
 
 const WORK_TYPES = [
   { value: "", label: "Auto by equipment class" },
@@ -40,7 +38,7 @@ const STATUS_LABELS: Record<string, string> = {
   informational_alert: "Informational IOW",
   standard_exceedance: "Standard IOW",
   critical_exceedance: "Critical IOW",
-  no_data_as_of_cutoff: "No data at cutoff",
+  not_established: "Not established",
   incomplete_publication_evidence: "Incomplete publication evidence",
 };
 
@@ -50,7 +48,7 @@ function triToBool(v: TriState): boolean | null {
   return null;
 }
 
-export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
+export function TelemetryEngineeringView({ exerciseId, asOfMonth, setAsOfMonth,
   selectedTag,
   equipment,
   theme,
@@ -89,7 +87,7 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
     setIowLoading(true);
     setIowError(null);
     twinApi
-      .telemetryIow(asOfMonth)
+      .telemetryIow(asOfMonth, exerciseId)
       .then((res) => {
         if (!active) return;
         setIowData(res);
@@ -104,7 +102,7 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
     return () => {
       active = false;
     };
-  }, [asOfMonth]);
+  }, [asOfMonth, exerciseId]);
 
   // Only show OT data when response cutoff strictly matches the selected cutoff control
   const syncedIow = iowData && iowData.as_of_month === asOfMonth ? iowData : null;
@@ -172,7 +170,7 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
     setAssessmentLoading(true);
     setAssessmentError(null);
     twinApi
-      .assessEngineering({
+      .assessEngineering(exerciseId, {
         equipment_tag: selectedAssetTag,
         proposed_deferral_cycle: "TAR-5A-2032",
         replacement_in_kind: triToBool(replacementInKind),
@@ -198,6 +196,7 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
     };
   }, [
     assessmentRequestKey,
+    exerciseId,
     selectedAssetTag,
     replacementInKind,
     changesMetallurgy,
@@ -211,10 +210,15 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
   const syncedAssessment =
     assessmentState && assessmentState.key === assessmentRequestKey ? assessmentState.data : null;
 
+  const timeline = useMemo(() => {
+    const byMonth = new Map(activeStream?.points.map((p) => [p.month_label, p]));
+    return MONTHS.slice(0, MONTHS.indexOf(asOfMonth) + 1).map((label) => ({ label, point: byMonth.get(label) }));
+  }, [asOfMonth, activeStream]);
+
   const trendChartData = useMemo(() => {
     if (!activeStream || activeStream.points.length === 0) return [];
-    const xs = activeStream.points.map((p) => p.month_label);
-    const ys = activeStream.points.map((p) => p.value);
+    const xs = timeline.map((p) => p.label);
+    const ys = timeline.map((p) => p.point?.value ?? null);
     const { informational, standard, critical } = activeStream.limits;
     return [
       {
@@ -251,7 +255,7 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
         line: { color: "#dc2626", width: 2, dash: "dashdot" },
       },
     ];
-  }, [activeStream]);
+  }, [activeStream, timeline]);
 
   const trendChartLayout = useMemo(() => {
     if (!activeStream) return {};
@@ -278,17 +282,17 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
         },
       ],
     };
-  }, [activeStream]);
+  }, [activeStream, timeline]);
 
   const excursionChartData = useMemo(() => {
     if (!activeStream || activeStream.points.length === 0) return [];
-    const xs = activeStream.points.map((p) => p.month_label);
+    const xs = timeline.map((p) => p.label);
     return [
       {
         type: "bar",
         name: "Monthly excursion hours",
         x: xs,
-        y: activeStream.points.map((p) => p.monthly_excursion_hours),
+        y: timeline.map((p) => p.point?.monthly_excursion_hours ?? null),
         marker: { color: "#ea580c" },
       },
       {
@@ -296,12 +300,12 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
         mode: "lines+markers",
         name: "Cumulative hours",
         x: xs,
-        y: activeStream.points.map((p) => p.cumulative_excursion_hours),
+        y: timeline.map((p) => p.point?.cumulative_excursion_hours ?? null),
         yaxis: "y2",
         line: { color: "#7c3aed", width: 2.2 },
       },
     ];
-  }, [activeStream]);
+  }, [activeStream, timeline]);
 
   const excursionChartLayout = useMemo(
     () => ({
@@ -320,7 +324,8 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
           <h2>OT telemetry, API RP 584 IOW drift, and engineering checks</h2>
           <p className="wave-a-sub">
             {syncedIow?.safety_boundary_note ||
-              "Operating context rooted in Pearland Petroleum Corporation WM-3 physics and DEXPI plant connectivity."}
+              "Checking the issued operating history."}
+            {syncedIow?.streams.length ? " Operating limits are inherited assumptions." : ""}
           </p>
         </div>
 
@@ -356,7 +361,7 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
                 .filter((eq) => !(syncedIow?.streams || []).some((s) => s.equipment_tag === eq.tag))
                 .map((eq) => (
                   <option key={eq.tag} value={eq.tag}>
-                    {eq.tag} ({eq.equipment_class}, no OT stream)
+                    {eq.tag} ({eq.equipment_class}, no visible stream)
                   </option>
                 ))}
             </select>
@@ -379,32 +384,33 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
           <div className="wave-a-metric">
             <span className="wave-a-metric-label">Source mode</span>
             <strong className="wave-a-metric-val">
-              {syncedIow.envelope.data_mode === "ppc_live" ? "PPC live" : "PPC unit5a-v2 projection"}
+              {syncedIow.bundle_version ? `World Model v2 · ${syncedIow.bundle_version}` : "Not established"}
             </strong>
           </div>
           <div className="wave-a-metric">
             <span className="wave-a-metric-label">Critical IOW assets ({syncedIow.as_of_month})</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {syncedIow.summary.critical_exceedance_count}
+              {syncedIow.summary.critical_exceedance_count ?? "Not established"}
             </strong>
           </div>
           <div className="wave-a-metric">
             <span className="wave-a-metric-label">Standard IOW assets ({syncedIow.as_of_month})</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {syncedIow.summary.standard_exceedance_count}
+              {syncedIow.summary.standard_exceedance_count ?? "Not established"}
             </strong>
           </div>
           <div className="wave-a-metric">
             <span className="wave-a-metric-label">HOIS-RP-103 NII candidates</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {syncedIow.summary.nii_candidate_count}
+              {syncedIow.summary.nii_candidate_count ?? "Not established"}
             </strong>
           </div>
           <div className="wave-a-metric">
-            <span className="wave-a-metric-label">Total excursion hours ({syncedIow.as_of_month})</span>
+            <span className="wave-a-metric-label">Sum of excursion hours ({syncedIow.as_of_month})</span>
             <strong className="wave-a-metric-val tabular-nums">
-              {syncedIow.summary.total_excursion_hours_as_of} h
+              {reading(syncedIow.summary.total_excursion_hours_as_of, "h")}
             </strong>
+            <span className="metric-note">Hours on different instruments can overlap.</span>
           </div>
         </div>
       )}
@@ -420,7 +426,8 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
               theme={theme}
             />
             <p className="wave-a-footnote">
-              Physics lineage: {activeStream.physics_source}. Damage mechanism: {activeStream.damage_mechanism}.
+              {activeStream.physics_source} · {activeStream.damage_mechanism}.
+              {activeStream.not_established_reason && ` ${activeStream.not_established_reason}`}
               {activeStream.recommended_scope_action ? ` Advisory action: ${activeStream.recommended_scope_action}` : ""}
             </p>
           </div>
@@ -433,21 +440,25 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
               theme={theme}
             />
             <p className="wave-a-footnote">
-              Current status ({syncedIow.as_of_month}):{" "}
+              {basisLabel(activeStream.value_basis)} · {syncedIow.as_of_month} ·{" "}
               {STATUS_LABELS[activeStream.latest_iow_status_as_of] || activeStream.latest_iow_status_as_of},{" "}
-              {activeStream.latest_value_as_of} {activeStream.unit},{" "}
-              {activeStream.cumulative_excursion_hours_as_of} cumulative excursion hours.
+              {reading(activeStream.latest_value_as_of, activeStream.unit)}.
+              {activeStream.value_basis === "INHERITED_ASSUMPTION"
+                ? " Inherited excursion hours"
+                : " Time above the standard limit"} · {reading(activeStream.cumulative_excursion_hours_as_of, "h")} in total.
+              {activeStream.value_basis !== "INHERITED_ASSUMPTION" &&
+                " The monthly reading can miss excursions between samples."}
             </p>
           </div>
         </div>
       )}
 
-      {syncedIow && !activeStream && (
+      {syncedIow && !activeStream?.points.length && (
         <div className="wave-a-panel">
           <h3>OT historian stream ({selectedAssetTag})</h3>
           <p className="wave-a-footnote">
-            No API RP 584 IOW historian stream is mapped to {selectedAssetTag} in `unit5a-v2/ot/`. Isolation and
-            engineering checks below still evaluate {selectedAssetTag} directly.
+            Operating history for {selectedAssetTag} · Not established at {asOfMonth}.
+            The isolation checks below use the equipment drawings.
           </p>
         </div>
       )}
@@ -479,11 +490,12 @@ export function TelemetryEngineeringView({ asOfMonth, setAsOfMonth,
                     </td>
                     <td>{s.instrument_tag}</td>
                     <td className="tabular-nums">
-                      {s.latest_value_as_of !== null ? `${s.latest_value_as_of} ${s.unit}` : "No data"}
+                      {reading(s.latest_value_as_of, s.unit)}
+                      <div className="metric-note">{basisLabel(s.value_basis)}</div>
                     </td>
                     <td>{STATUS_LABELS[s.latest_iow_status_as_of] || s.latest_iow_status_as_of}</td>
-                    <td className="tabular-nums">{s.cumulative_excursion_hours_as_of} h</td>
-                    <td>{s.nii_eligible_as_of ? "Yes (HOIS-RP-103 review)" : "Intrusive"}</td>
+                    <td className="tabular-nums">{reading(s.cumulative_excursion_hours_as_of, "h")}</td>
+                    <td>{!s.publication_evidence_complete ? "Review required" : s.nii_eligible_as_of ? "Yes (HOIS-RP-103 review)" : "Intrusive"}</td>
                   </tr>
                 ))}
               </tbody>

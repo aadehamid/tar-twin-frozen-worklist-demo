@@ -93,11 +93,11 @@
     {
       "id": "DOC-PDF-01",
       "filename": "memo-wm3-catalyst-eor-r5101-r5102.pdf",
-      "title": "WM-3 Catalyst WABT End-of-Run Technical Memo (R-5101 / R-5102)",
+      "title": "Archive · Catalyst End-of-Run Technical Memo (R-5101 / R-5102)",
       "doc_type": "pdf",
       "category": "Process & critical path",
       "authored_by": "AI-assisted document authoring",
-      "summary": "Process engineering memo documenting WM-3 WABT aging (335 C SOR -> 382.1 C current -> 385 C EOR at 1.80 C/1000 h), REFA.DHT.FI_5101.PV H2 supply, and $1,979,059/day PPC LP LPO.",
+      "summary": "Historical catalyst memo from the Unit 5A archive. Use World Model v2 for dated reactor temperatures and remaining catalyst life.",
       "equipment_tags": [
         "R-5101",
         "R-5102"
@@ -107,8 +107,9 @@
         "WR-5A-0152"
       ],
       "change_request_ids": [],
-      "preview_text": "Unit 5A Catalyst End-of-Run and Critical-Path Reload Basis Pearland Petroleum Corporation (fictional) | SITE-REF-A | Unit 5A Engineering Memorandum Catalyst End-of-Run, WM-3 WABT Aging, and Critical-Path Reload Basis for R-5101 and R-5102 Event TAR-5A-2028 Document date 2027-09-17 From R. Fixed-Equip To M. Turnaround and J. Planner Revision 0, issued for turnaround planning Process basis EQ-07, WM-3, and PPC Pyomo LP 1. Purpose and decision R-5101 and R-5102 are at the catalyst end-of-run condition used for TAR-5A-2028 planning. The frozen scope must retain catalyst unloading, internals inspec",
-      "sha256": "7f424e57a609e9ada05919d63c9ed9ac36f3eea3e0fb1ae4dd6111b534e38ab3"
+      "preview_text": "Historical catalyst memo from the Unit 5A archive. Use World Model v2 for dated reactor temperatures and remaining catalyst life.",
+      "sha256": "7f424e57a609e9ada05919d63c9ed9ac36f3eea3e0fb1ae4dd6111b534e38ab3",
+      "archive_only": true
     },
     {
       "id": "DOC-PDF-02",
@@ -140,11 +141,11 @@
     {
       "id": "DOC-PDF-03",
       "filename": "brief-api510-inspection-d5102-a5101-c5102.pdf",
-      "title": "API 510 / API 580-581 RBI Inspection Brief (D-5102, A-5101, C-5102, D-5105)",
+      "title": "Archive · API 510 / API 580-581 RBI Inspection Brief (D-5102, A-5101, C-5102, D-5105)",
       "doc_type": "pdf",
       "category": "Inspection & RBI",
       "authored_by": "AI-assisted document authoring",
-      "summary": "Inspection engineering brief detailing API 571 damage mechanisms (HTHA, NH4HS, Amine SCC), RBI tiers, and NII deferral eligibility on D-5105.",
+      "summary": "Historical inspection brief. Check current operating evidence and seek inspection approval before deferring work.",
       "equipment_tags": [
         "A-5101",
         "C-5102",
@@ -175,8 +176,9 @@
         "WR-5A-0198"
       ],
       "change_request_ids": [],
-      "preview_text": "Unit 5A API 510 and API 580-581 Risk-Based Scope Review Pearland Petroleum Corporation (fictional) | SITE-REF-A | Unit 5A API 510 / API 580-581 Risk-Based Scope Review Fixed-Equipment Inspection Brief for D-5102, A-5101, C-5102, and Connected High-Risk Equipment Event TAR-5A-2028 Review type RBSR, API 510 and API 580-581 Prepared by K. Inspection Technical review R. Fixed-Equip Mechanisms API 571 hydroprocessing damage Document date 2027-09-17 1. Purpose and use This Risk-Based Scope Review (RBSR) links each inspection task to its equipment, damage mechanism, risk tier, and downtime need. It s",
-      "sha256": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52"
+      "preview_text": "Historical inspection brief. Check current operating evidence and seek inspection approval before deferring work.",
+      "sha256": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52",
+      "archive_only": true
     },
     {
       "id": "DOC-PDF-04",

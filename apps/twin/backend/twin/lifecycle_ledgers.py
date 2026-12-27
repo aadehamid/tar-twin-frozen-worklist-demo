@@ -6,6 +6,7 @@ from typing import Any
 
 from twin.clusters import in_scope
 from twin.discovery_risk import DiscoveryRiskEngine
+from twin.unit5a_history import ASSUMPTION
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
 
 
@@ -82,30 +83,35 @@ def build_lifecycle_ledgers(
         if bool(act.get("no_defect_found")):
             tag = str(act["equipment_tag"])
             stream = iow_by_eq.get(tag)
-            if stream is None or not stream.get("points"):
+            if stream is None or not stream.get("publication_evidence_complete"):
                 # Missing telemetry = insufficient evidence (fail-closed: NOT NII-eligible!)
                 telemetry_status = "missing_insufficient_evidence"
-                cum_iow: int | None = None
+                cum_iow: float | None = None
                 nii_eligible = False
                 recommendation = (
                     "Historical no-defect opening, but OT IOW telemetry evidence is missing or unavailable as of "
                     f"{as_of_month}; retain baseline inspection until operating context is verified."
                 )
             else:
-                cum_iow = int(stream["cumulative_excursion_hours_as_of"])
+                cum_iow = stream["cumulative_excursion_hours_as_of"]
                 nii_eligible = bool(stream["nii_eligible_as_of"])
                 if nii_eligible:
-                    telemetry_status = "verified_clean_iow"
+                    telemetry_status = "no_reported_excursion_hours"
                     recommendation = (
-                        "Repeat no-defect historical opening with verified zero API RP 584 IOW excursions as of "
-                        f"{as_of_month}; candidate for HOIS-RP-103 NII review pending Lead Inspection Engineer RBI approval."
+                        f"The history reports zero excursion hours through {as_of_month}. "
+                        "Refer for HOIS-RP-103 NII review and Lead Inspection Engineer approval."
                     )
-                else:
+                elif cum_iow > 0:
                     telemetry_status = "adverse_iow_excursions_recorded"
                     recommendation = (
-                        f"Historical no-defect opening, but NOT NII-eligible due to {cum_iow} h API RP 584 IOW "
-                        f"excursions as of {as_of_month}; retain intrusive inspection."
+                        f"The history reports {cum_iow} excursion hours through {as_of_month}. "
+                        "Retain intrusive inspection."
                     )
+                else:
+                    telemetry_status = "inspection_required"
+                    recommendation = "Zero reported hours alone cannot clear this opening. Retain intrusive inspection."
+                if stream["value_basis"] == ASSUMPTION:
+                    recommendation += " The readings and hours are inherited assumptions."
 
             rbws_candidates.append(
                 {
@@ -115,6 +121,7 @@ def build_lifecycle_ledgers(
                     "prior_2025_actual_hours": ah,
                     "prior_2025_actual_cost_usd": au,
                     "telemetry_evidence_status": telemetry_status,
+                    "value_basis": stream.get("value_basis") if stream else None,
                     "iow_excursion_hours_as_of": cum_iow,
                     "nii_eligible_as_of": nii_eligible,
                     "rbws_recommendation": recommendation,
@@ -173,10 +180,11 @@ def build_lifecycle_ledgers(
             "cycle_year": 2028,
             "status": "active_planning_cycle",
             "planned_hours": round(base_2028_h, 1),
-            "actual_or_forecast_hours": round(base_2028_h + float(mc["p80_hours"]), 1),
+            "actual_or_forecast_hours": round(base_2028_h + float(mc["p80_hours"]), 1) if mc else None,
             "planned_cost_usd": round(base_2028_usd, 2),
-            "actual_or_forecast_cost_usd": round(base_2028_usd + float(mc["p80_cost_usd"]), 2),
-            "notes": f"{basis_2028} + AACE RP 112R-20 P80 discovery contingency ({mc['p80_hours']} h) as of {as_of_month}.",
+            "actual_or_forecast_cost_usd": round(base_2028_usd + float(mc["p80_cost_usd"]), 2) if mc else None,
+            "notes": (f"{basis_2028} plus P80 discovery contingency ({mc['p80_hours']} h) as of {as_of_month}. "
+                      f"{risk_report['operating_basis']}" if mc else f"{basis_2028}. Discovery is not established."),
         },
         {
             "cycle_id": "TAR-5A-2032",
@@ -187,9 +195,9 @@ def build_lifecycle_ledgers(
             "planned_cost_usd": round(base_2028_usd + carryover_usd, 2),
             "actual_or_forecast_cost_usd": round((base_2028_usd + carryover_usd) * 1.15, 2),
             "notes": (
-                f"Prospective 2032 bow-wave assumption: {len(deferred_items)} explicitly deferred request(s) "
-                f"({round(explicit_deferred_h, 1)} h) plus {len(eligible_nii_candidates)} verified NII-eligible "
-                f"candidates ({round(eligible_nii_h, 1)} h) pending formal deferral sign-off."
+                f"The 2032 estimate includes {len(deferred_items)} explicitly deferred requests "
+                f"({round(explicit_deferred_h, 1)} h) and {len(eligible_nii_candidates)} candidates for NII review "
+                f"({round(eligible_nii_h, 1)} h) pending formal sign-off. {risk_report['operating_basis']}"
             ),
         },
     ]
@@ -218,7 +226,7 @@ def build_lifecycle_ledgers(
     ] if actuals else []
     if lp_daily is not None:
         value_claims.append({
-            **common, "claim_id": "VC-5A-LP-01", "source_id": "ART-U5A-03-XLSX",
+            **common, "claim_id": "VC-5A-LP-01", "source_id": economics[0]["lp_source"],
             "valuation_basis": "synthetic_lp_outage_margin", "review_status": "reference_only_not_bookable",
             "title": "Check whether the outage finish changes",
             "basis_description": "The model gives daily exposure. No change in the finish date has been established.",

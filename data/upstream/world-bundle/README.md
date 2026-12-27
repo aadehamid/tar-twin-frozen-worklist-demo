@@ -1,40 +1,47 @@
-# The pinned bundle of the PPC world
+# Unit 5A operating history
 
-`apps/twin/backend/twin/world_bundle.py` reads Unit 5A from a bundle that PPC publishes. This folder holds what the reader needs to trust a bundle. The bundle itself is never committed.
+The local Twin uses one PPC World Model v2 export for reactor temperatures, diesel sulfur, remaining catalyst life and all other operating streams. [D26](../../../docs/decisions.md) records the decision. Never put an export or values from a private trial in this repository.
 
-| File | What it holds |
-|---|---|
-| `lock.json` | The version and manifest digest of the accepted bundle, and the digest of `world_bundle_consumer.py` |
-| `parity_vectors.json` | PPC's shared cases with their expected answers, copied without a change |
+## Start the Twin
 
-No bundle has been released yet, so the lockfile pins none. The Twin runs on the frozen copies in `unit5a-v1/` and `unit5a-v2/`.
+The release pin is pending. Leave the settings empty until the publisher supplies an accepted bundle. With no bundle, the workshop work list and dated planning register remain available. The Twin reports operating values and the current LP estimate as **Not established**.
 
-## Two ways, one set of checks
+| Server settings | What the Twin reads |
+| --- | --- |
+| `WORLD_BUNDLE_DIR` | An external local folder |
+| `WORLD_BUNDLE_URL` and `PPC_SESSION_TOKEN` | A read-only HTTPS endpoint. The Twin fetches the export at startup with authenticated GET requests and refuses redirects. |
+| `PPC_ROLE` | The instance's existing D23 role. The default is Planner. |
 
-| Setting on the Twin server | Where the bundle comes from |
-|---|---|
-| `WORLD_BUNDLE_DIR` | A folder on this machine, for the 4 GB VM, a laptop and CI |
-| `WORLD_BUNDLE_URL` and `PPC_SESSION_TOKEN` | A read-only PPC address. The Twin fetches the files when it starts |
-| neither | The frozen copies alone |
+Use one bundle source. The older `PPC_OBSERVABLE_API_URL` is a separate planning connector and cannot supply operating history. Set no legacy URL alongside a bundle. A configured source that fails verification stops startup. A service token never signs a visitor in.
 
-Both ways compare every file with the digest in `lock.json`. They refuse a missing or changed file, a forbidden word and the months that are kept back for evaluation. They also refuse a bundle whose equipment, schedule, orders, readings, trade limits or lost margin differ from the frozen copies, because the workshop would then show two versions of Unit 5A. A refused bundle stops the start. `GET /api/v1/world-bundle` says which bundle was checked.
+With a bundle configured, the Twin keeps schedule links in memory, including when the exercise uses Neo4j. It disables external model calls for questions and matching. Keep the local app, its logs and any exports on this machine until the owner authorizes publication.
 
-## Two values for a day of outage
+Both modes check the consumer hash in `lock.json`, the pinned bundle version, the SHA-256 of the manifest, the complete file list and each file's length and SHA-256. The reader rejects forbidden tokens and held-back data. It runs the publisher's shared cases from the export before selecting Unit 5A. The reference cases in `parity_vectors.json` let local tests run without an export. The reader checks the site's identities, instrument units and ranges, the catalyst link and the agreement between schedule and outage economics. A change from an archived measurement is valid.
 
-| Value per day | Label | Owner |
-|---|---|---|
-| `$1,979,059.40` | `DERIVED` | PPC's linear program. The frozen process basis shows it in whole dollars |
-| `$2,000,000` | `SCENARIO_ASSUMPTION` | The workshop. It lies in `data/scenario/scenario-config.json`, and the Twin does not show it without its label |
+## Check a date
 
-## Take a new bundle
+`GET /api/v1/world-bundle` identifies the source mode and versions. Use the same `as_of_month` on `/api/v1/process-basis`, `/api/v1/value`, `/api/v1/kpis`, `/api/v1/debrief` and `/api/v1/telemetry/iow`. In **Baseline & KPIs**, choose **Operating month**, then **View operating trends**. The Twin opens R-5102 at the selected month.
 
-1. Download the bundle to a folder outside this repository. Get the SHA-256 of its manifest from PPC's release and never from the bundle.
-2. If PPC's `v2_bundle_consumer.py` has changed, copy it over `apps/twin/backend/twin/world_bundle_consumer.py`. Do not edit the copy.
-3. Try the bundle:
+| Evidence | Identity | Unit |
+| --- | --- | --- |
+| Main reactor weighted average bed temperature | R-5102, TT-5202 | °C |
+| Guard reactor weighted average bed temperature | R-5101, TT-5221 | °C |
+| Diesel sulfur | E-5104, AI-5102 | ppmw |
+| Estimated remaining catalyst life | R-5102, joined to its authorized temperature by month | hours |
 
-   ```bash
-   python3 scripts/open_world_bundle.py FOLDER --sha256 DIGEST
-   ```
+The D23 observation calendar runs from April 2027 (T-12) to April 2028 (T-0) at midnight UTC on the first of each month. The earlier of that date and the export cutoff applies. An observation, its publication and the role's delivery must all be visible by then. The D23 grant, denial and receipt history still applies. The publisher's `tar_p6` scope, workforce mapping and individual role lists can only restrict it. A later reading, a different reactor or a previous month's estimate cannot fill a gap. Unknown basis defaults to an inherited assumption when the field is absent. An unrecognized label stops startup.
 
-4. Write the version, both digests and a note into `lock.json`, and copy the bundle's `conformance/parity_vectors.json` here.
-5. Run `scripts/check.sh`.
+R-5102 and diesel sulfur come directly from World Model v2. The guard reactor and heater outlet derive from that history. The other streams and all operating limits are inherited assumptions. On modeled and derived streams, excursion hours count time above the standard limit since the previous observation. A normal monthly sample can follow an excursion. Inherited hours have no confirmed threshold rule. A missing or undelivered month leaves the cumulative figure unknown.
+
+Both legacy folders stay unchanged. Drawing conditions, calendar metadata and issued planning supplements are reference material. The eight Stage 2 documents, the catalyst memo and the inspection brief require an explicit archive download. The historical application stays at `v1.0-workshop-baseline`.
+
+## Outage amounts
+
+The LP estimate carries `DERIVED` and uses the exact cents supplied by PPC. The workshop illustration of $2,000,000 per day carries `SCENARIO_ASSUMPTION`. Missing economics never select the illustration as the LP result. The issued schedule sets planned exposure. The plan alone cannot establish actual outage duration, and staffing changes alone cannot establish a delay.
+
+## Verify a candidate locally
+
+1. Obtain the observable export outside the checkout and its manifest SHA-256 separately from PPC. Keep private output local.
+2. Run `python scripts/open_world_bundle.py FOLDER --sha256 DIGEST --check-only` with the independent digest. This tests the candidate without changing the application lock. It prints only the verdict.
+3. Wait for the publisher's release on its main branch. Verify the exact consumer and shared vectors. Replace the consumer only with a complete publisher copy in a separately authorized update.
+4. Record the released version, manifest digest, consumer digest and release note in `lock.json`. Run `scripts/check.sh` and the local browser tests. Keep the owner’s push and publication approvals separate from verification.

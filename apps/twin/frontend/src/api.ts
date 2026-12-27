@@ -249,6 +249,8 @@ export const twinApi = {
     saveName?: string,
     token?: string | null,
     options?: {
+      month?: string;
+      signal?: AbortSignal;
       budgetMode?: "usd" | "hours";
       hoursTarget?: number;
       forceIncludeIds?: string[];
@@ -257,10 +259,12 @@ export const twinApi = {
   ) =>
     apiFetch<CutLineResult>("/api/v1/cut-line/evaluate", {
       method: "POST",
+      signal: options?.signal,
       body: {
         exercise_id: exerciseId,
         budget_usd: budgetUsd,
         budget_mode: options?.budgetMode ?? "usd",
+        as_of_month: options?.month ?? "T-0",
         ...(options?.hoursTarget !== undefined ? { hours_target: options.hoursTarget } : {}),
         ...(options?.forceIncludeIds?.length ? { force_include_ids: options.forceIncludeIds } : {}),
         ...(options?.forceExcludeIds?.length ? { force_exclude_ids: options.forceExcludeIds } : {}),
@@ -276,8 +280,8 @@ export const twinApi = {
     apiFetch<AssetContextResponse>(
       `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }
     ),
-  debrief: (exerciseId = "EX-DEMO") =>
-    apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}`),
+  debrief: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
+    apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
 
   exploreSuggestions: () => apiFetch<ExploreSuggestion[]>("/api/v1/explore/suggestions"),
   exploreQuery: (query: string, exerciseId = "EX-DEMO", allowExternalAi = false) =>
@@ -311,13 +315,13 @@ export const twinApi = {
 
   baseline: (exerciseId = "EX-DEMO") =>
     apiFetch<BaselineSummary>(`/api/v1/baseline?exercise_id=${encodeURIComponent(exerciseId)}`),
-  kpis: (exerciseId = "EX-DEMO") =>
-    apiFetch<KpisSummary>(`/api/v1/kpis?exercise_id=${encodeURIComponent(exerciseId)}`),
-  valuePanel: (exerciseId = "EX-DEMO") =>
-    apiFetch<ValuePanelData>(`/api/v1/value?exercise_id=${encodeURIComponent(exerciseId)}`),
-  changeRequestPrefill: (tag: string, exerciseId = "EX-DEMO") =>
+  kpis: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
+    apiFetch<KpisSummary>(`/api/v1/kpis?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
+  valuePanel: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
+    apiFetch<ValuePanelData>(`/api/v1/value?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
+  changeRequestPrefill: (tag: string, exerciseId = "EX-DEMO", month = "T-0") =>
     apiFetch<ChangeRequestPrefill>(
-      `/api/v1/change-requests/prefill?exercise_id=${encodeURIComponent(exerciseId)}&tag=${encodeURIComponent(tag)}`
+      `/api/v1/change-requests/prefill?exercise_id=${encodeURIComponent(exerciseId)}&tag=${encodeURIComponent(tag)}&as_of_month=${encodeURIComponent(month)}`
     ),
   raiseFromTwin: (payload: Record<string, unknown>, token: string | null) =>
     apiFetch<ChangeRequestRecord>("/api/v1/change-requests/raise-from-twin", {
@@ -325,8 +329,8 @@ export const twinApi = {
       body: payload,
       token,
     }),
-  telemetryIow: (asOfMonth = "T-0", equipmentTag?: string) => {
-    const qs = new URLSearchParams({ as_of_month: asOfMonth });
+  telemetryIow: (asOfMonth: string, exerciseId: string, equipmentTag?: string) => {
+    const qs = new URLSearchParams({ as_of_month: asOfMonth, exercise_id: exerciseId });
     if (equipmentTag) qs.set("equipment_tag", equipmentTag);
     return apiFetch<TelemetryIowResponse>(`/api/v1/telemetry/iow?${qs.toString()}`);
   },
@@ -336,7 +340,7 @@ export const twinApi = {
       `/api/v1/isolation/verify/${encodeURIComponent(equipmentTag)}${qs}`,
     );
   },
-  assessEngineering: (payload: {
+  assessEngineering: (exerciseId: string, payload: {
     equipment_tag: string;
     request_id?: string | null;
     proposed_deferral_cycle?: string;
@@ -347,7 +351,7 @@ export const twinApi = {
     temporary_repair_extension?: boolean | null;
     as_of_month: string;
   }) =>
-    apiFetch<EngineeringAssessResponse>("/api/v1/engineering/assess", {
+    apiFetch<EngineeringAssessResponse>(`/api/v1/engineering/assess?exercise_id=${encodeURIComponent(exerciseId)}`, {
       method: "POST",
       body: payload,
     }),

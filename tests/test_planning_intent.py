@@ -327,7 +327,7 @@ def test_operating_signal_condition_keeps_exact_issued_ids(site, question, posit
 ])
 def test_excursion_hours_belong_to_a_signal(site, question):
     one = ask(site, question.rstrip("?") + " for E-5101B?", **PACK)
-    assert "730" in said(one) and "count 1" not in said(one).lower(), said(one)[:230]
+    assert "728" in said(one) and "count 1" not in said(one).lower(), said(one)[:230]
     assert one["tables"][0]["records"] == ["IOW-5A-E5101B-PRESS"]
     many = ask(site, question, **PACK)
     withheld(many)
@@ -410,7 +410,7 @@ def test_limits_are_distinct_from_the_latest_reading(site):
     limits = ask(site, "Show operating limits for D-5104")["tables"][0]
     assert limits["records"] == ["IOW-5A-D5104-CLEAN"]
     assert limits["columns"] == ["Instrument", "Equipment", "Limits", "Units"]
-    assert limits["rows"] == [["PT-5111", "D-5104", "Informational 82, standard 86, critical 91", "bar"]]
+    assert limits["rows"] == [["PT-5111", "D-5104", "Informational 81, standard 85, critical 90", "bar"]]
     conditions = ask(site, "Show operating conditions for D-5104")["tables"][0]
     assert "Value" in conditions["columns"] and "Status" in conditions["columns"]
 
@@ -537,7 +537,9 @@ def test_an_inherited_record_id_stays_local_across_another_follow_up(online, que
 
 def test_critical_is_the_latest_reading_and_not_the_period_of_all_hours(site):
     out = ask(site, "Which equipment has critical IOW excursions?")
-    assert "latest status" in out["limit"].lower() and "all severities" in out["limit"].lower()
+    assert "latest status" in out["limit"].lower()
+    assert "standard limit" in out["limit"].lower() and "all severities" not in out["limit"].lower()
+    assert "inherited" in out["limit"].lower()
     assert set(row[0] for row in out["tables"][0]["rows"]) == {"C-5101", "E-5101B", "H-5101"}
 
 
@@ -546,8 +548,8 @@ def test_readings_and_limits_both_include_the_instrument_unit(site):
     table = answer["tables"][0]
     assert table["records"] == ["IOW-5A-E5101B-PRESS"]
     row = dict(zip(table["columns"], table["rows"][0], strict=True))
-    assert row["Limits"] == "Informational 98, standard 103, critical 107"
-    assert row["Value"] == "109.4" and row["Units"] == "bar"
+    assert row["Limits"] == "Informational 97, standard 102, critical 108"
+    assert row["Value"] == "110.5" and row["Units"] == "bar"
     assert row["Status"] == "critical exceedance"
 
 
@@ -655,3 +657,15 @@ def test_regroup_after_naming_a_leader_keeps_the_original_register(site):
     assert len(expected["tables"][0]["records"]) == 46
     assert again["tables"][0]["rows"] == expected["tables"][0]["rows"]
     assert set(again["tables"][0]["records"]) == set(expected["tables"][0]["records"])
+
+
+def test_partial_history_does_not_answer_a_complete_status_question(site, monkeypatch):
+    ot = site.app.state.ot_client
+    report = ot.get_iow_drift()
+    report["status"] = "partial"
+    report["streams"][0].update(latest_value_as_of=None, latest_iow_status_as_of="not_established",
+                                 publication_evidence_complete=False, cumulative_excursion_hours_as_of=None)
+    monkeypatch.setattr(ot, "get_iow_drift", lambda **_: report)
+    answer = ask(site, "Which equipment has critical IOW excursions?")
+    assert not answer["tables"] and not answer["facts"]
+    assert "not established" in answer["limit"].lower()

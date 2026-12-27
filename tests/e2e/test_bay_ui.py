@@ -14,7 +14,7 @@ pytestmark = pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists()
 @pytest.fixture()
 def twin(tmp_path, monkeypatch):
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
-    servers, threads, _, url = _start_servers(tmp_path)
+    servers, threads, _, url = _start_servers(tmp_path, with_history=True)
     try:
         yield url
     finally:

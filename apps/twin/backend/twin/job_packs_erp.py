@@ -75,7 +75,7 @@ class ErpClient(ObservableClient):
         calendar = next((r for r in reviews if r["kind"] == "calendar"), {})
         start = _parse_aware_utc(calendar.get("window_start_utc"))
         # SKU descriptions are static dictionary data. Join only to visible purchase orders.
-        catalog = {it["item_code"]: it for it in self._v2_loader.erp["items"]}
+        catalog = {it["item_code"]: it for it in self.projection("erp").get("items", [])}
         items_by_code = {}
 
         visible_subs: list[dict[str, Any]] = []
@@ -183,7 +183,7 @@ class ErpClient(ObservableClient):
         return {
             "unit_id": "5A",
             "site_code": "SITE-REF-A",
-            "erp_system": self._v2_loader.erp["erp_system"] if not self.live else "PPC observable",
+            "erp_system": self.projection("erp").get("erp_system") if not self.live else "PPC observable",
             "as_of_month": as_of_month,
             "as_of_timestamp_utc": cutoff_ts,
             "tar_start_utc": calendar.get("window_start_utc"),
@@ -224,10 +224,9 @@ class JobPackRegistry:
         self.erp_client = erp_client
         self._state_db_path = Path(state_db_path) if state_db_path else None
         self._baseline_pipeline_factory = baseline_pipeline_factory
-        self._v2_loader = erp_client._v2_loader
         # As-issued engineering forms part of the immutable baseline, even if the
         # upstream drawing changes before the first read of this exercise.
-        self._issued_orders = self._orders(self._v2_loader.erp["review_records"])
+        self._issued_orders = self._orders(erp_client.projection("erp").get("review_records", []))
         self._lock = threading.Lock()
         self._packages_by_key: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
         self._pinned_rev1_scope_items: list[dict[str, Any]] = self._load_pinned_baseline_scope_items()
@@ -411,7 +410,7 @@ class JobPackRegistry:
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def _required_bom_by_equipment(self) -> dict[str, list[str]]:
-        erp_doc = self._v2_loader.erp
+        erp_doc = self.erp_client.projection("erp")
         bom: dict[str, list[str]] = {}
         for it in erp_doc.get("items", []):
             # Exclude optional if-found discovery kits from mandatory base BOM

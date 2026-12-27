@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-PINNED_WORK_REQUESTS_SHA256 = "434acf7a739ac5aa5f4e960ee5a9dd350070324b289e73869bf9e289fa985a4e"
+PINNED_WORK_REQUESTS_SHA256 = "23ee611bc10bfca7bed38876d3260b5af0a93788a9aee8529076963b775aaf6c"
 PINNED_ANSWER_KEY_SHA256 = "fffbc92ff39040d2a0c8ff400fec40921174562943e834759f8db371098b9bbc"
 PINNED_V2_MANIFEST_SHA256 = "d70af85c778bf8abba2f51b7c24142bec1425535a77472338b44dcda52d8ae51"
 BASELINE_MATCHER_F1 = 0.861357
@@ -155,7 +155,7 @@ def evaluate_matcher(repo_root: Path) -> dict[str, Any]:
 
 
 def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
-    """Deterministic benchmark for Wave C schedule/craft/LPO cut-line optimization against pinned unit5a-v2/."""
+    """Replay the pinned planning benchmark with a made-up bundle, independent of runtime settings."""
     twin_backend = repo_root / "apps" / "twin" / "backend"
     if str(twin_backend) not in sys.path:
         sys.path.insert(0, str(twin_backend))
@@ -180,7 +180,11 @@ def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
     planned_days = int(sched_doc["economics"].get("planned_duration_days", 28))
 
     t0 = time.perf_counter()
-    cli = P6ScheduleClient(data_dir=repo_root / "data")
+    sys.path.insert(0, str(repo_root / "tests"))
+    from world_bundle_example import example_world, planning_files
+
+    fixture = example_world(planning_files())
+    cli = P6ScheduleClient(data_dir=repo_root / "data", world=fixture, world_mode="pinned")
     budget_cap = 3_500_000.0
     duration_cap = 28
     opt = optimize_schedule_cutline(
@@ -258,6 +262,8 @@ def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
         and bool(opt.get("critical_path_protected")) == critical_covered
         and round(float(opt.get("selected_total_direct_cost_usd", -1.0)), 2) == round(recomputed_cost, 2)
         and round(float(opt.get("projected_duration_days") or -1.0), 1) == recomputed_days
+        and opt.get("lp_daily_outage_margin_usd") == lp_daily
+        and opt.get("projected_lpo_usd") == round(recomputed_days * lp_daily, 2)
         and len(opt.get("craft_violation_days") or []) == total_craft_breaches
     )
 
@@ -295,6 +301,7 @@ def evaluate_cutline(repo_root: Path) -> dict[str, Any]:
         "direction": "higher",
         "fixtures_sha256": {
             "unit5a_v2_manifest": manifest_sha,
+            "example_world_manifest": fixture.manifest_sha256,
         },
         "secondary_metrics": {
             "selected_count": len(selected_ids),

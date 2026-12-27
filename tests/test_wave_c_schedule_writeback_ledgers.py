@@ -20,7 +20,7 @@ for p in (TWIN_BACKEND, IW_BACKEND):
         sys.path.insert(0, str(p))
 
 from impactweb.app import create_app as create_iw_app  # noqa: E402
-from twin.app import create_app as create_twin_app  # noqa: E402
+from world_bundle_example import planning_app  # noqa: E402
 from twin.execution_handback import detect_shadow_scope  # noqa: E402
 from twin.graph_store import ALLOWED_NODE_LABELS, ALLOWED_REL_TYPES  # noqa: E402
 from twin.lifecycle_ledgers import build_lifecycle_ledgers  # noqa: E402
@@ -44,7 +44,7 @@ def _auth_headers(sub: str = "usr-planner", email: str = "j.planner@demo.local")
 
 
 def _make_twin_client(*, db_path: Path | None = None) -> TestClient:
-    app = create_twin_app(
+    app = planning_app(
         scenario_dir=REPO_ROOT / "data" / "scenario",
         shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
         wave_b_db_path=db_path,
@@ -823,10 +823,10 @@ def test_slice_c3_multicycle_bow_wave_honest_rbws_and_separated_epm_value_claims
     rbws_by_tag = {item["equipment_tag"]: item for item in body["rbws_repeat_no_defect_candidates"]}
     assert {"D-5104", "D-5105", "D-5106", "E-5104"}.issubset(rbws_by_tag.keys())
 
-    # E-5104 has 246 h cumulative IOW excursions at T-0 -> MUST NOT be marked NII-eligible
+    # E-5104 has 212 h cumulative IOW excursions at T-0 -> MUST NOT be marked NII-eligible
     e5104 = rbws_by_tag["E-5104"]
     assert e5104["telemetry_evidence_status"] == "adverse_iow_excursions_recorded"
-    assert e5104["iow_excursion_hours_as_of"] == 246
+    assert e5104["iow_excursion_hours_as_of"] == 212
     assert e5104["nii_eligible_as_of"] is False
     assert "retain intrusive" in e5104["rbws_recommendation"].lower()
 

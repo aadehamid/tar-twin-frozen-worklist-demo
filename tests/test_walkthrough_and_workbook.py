@@ -100,16 +100,12 @@ def test_user_guides_and_landing_pass_synthetic_filter_and_neutrality_guards() -
 def test_homepage_and_walkthrough_cover_ppc_story_without_equations_block() -> None:
     """Homepage (story-first) and Walkthrough match canonical scenario data and keep equations off the landing/guide."""
     upstream_plant = REPO_ROOT / "data" / "upstream" / "unit5a-v1" / "plant"
-    basis = json.loads((upstream_plant / "process-basis.json").read_text(encoding="utf-8"))
     scfg = json.loads((REPO_ROOT / "data" / "scenario" / "scenario-config.json").read_text(encoding="utf-8"))
     eq_master = json.loads((upstream_plant / "equipment-master.json").read_text(encoding="utf-8"))
     envelopes_data = json.loads((REPO_ROOT / "data" / "scenario" / "isolation-envelopes.json").read_text(encoding="utf-8"))
     work_reqs = json.loads((REPO_ROOT / "data" / "scenario" / "work-requests.json").read_text(encoding="utf-8"))[
         "work_requests"
     ]
-    cat = basis["catalyst_aging"]
-    lpo = basis["lpo_economics"]
-    feed = basis["feed"]
     budget_m = f"${scfg['budget_target_usd'] // 1_000_000}M"
 
     landing = _read_lf_text(LANDING_HTML)
@@ -118,7 +114,7 @@ def test_homepage_and_walkthrough_cover_ppc_story_without_equations_block() -> N
     assert landing.index("Pearland Petroleum Corporation (PPC)") < landing.index("Launch Applications")
     assert landing.index("Unit 5A Diesel Hydrotreater Turnaround") < landing.index("Launch Applications")
     # Homepage KPI strip and story card match exact scenario counts with context (never bare digits)
-    n_days = lpo["planned_duration_days"]
+    n_days = scfg["planned_duration_days"]
     n_wrs = len(work_reqs)
     n_groups = len(ALLOWED_SOURCE_GROUPS)
     assert f"{n_days}-day outage" in landing
@@ -137,16 +133,19 @@ def test_homepage_and_walkthrough_cover_ppc_story_without_equations_block() -> N
     assert f"<code>{n_days}</code>-day, <code>{budget_m}</code> turnaround" in wt_html
     assert f"<code>{n_groups}</code> discipline teams" in wt_html
     assert f"<code>{n_wrs}</code> free-text candidate work requests" in wt_html
-    assert f"${lpo['ppc_lp_lpo_usd_per_day']:,}/day" in wt_html
+    for guide in (wt_md, wt_html):
+        assert "60,000 BPSD nameplate" in guide
+        assert "42,000 BPSD design case" in guide
 
     shared_tokens = (
         "Pearland Petroleum Corporation (PPC)",
         "layered verification",
-        f"{cat['eor_wabt_c']} C",
-        f"{int(feed['rate_bbl_day']):,} BPSD",
-        f"{int(feed['capacity_bbl_day']):,} BPSD",
+        "World Model v2",
+        "diesel sulfur",
     )
     removed_equation_tokens = (
+        "385.0 C",
+        "$1,979,059",
         "Governing equations",
         "WABT(t) = WABT_SOR",
         "m_feed + m_H2",
@@ -210,7 +209,10 @@ def test_walkthrough_covers_all_eight_chapters_and_verified_facts() -> None:
         "100",
         "Above the line",
         "Below the line",
-        "$1,979,059/day",
+        "World Model v2",
+        "Operating month",
+        "Not established",
+        "SCENARIO_ASSUMPTION",
         "$2.5M",
         "unvalidated assumptions",
         "Cold Eyes",

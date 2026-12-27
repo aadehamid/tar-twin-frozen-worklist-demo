@@ -23,7 +23,7 @@ from twin.analyst_tools import (  # noqa: E402
     tool_schema_prompt,
     validate_tool_call,
 )
-from twin.app import create_app  # noqa: E402
+from world_bundle_example import planning_app  # noqa: E402
 from twin.asset_context import build_equipment_adjacency  # noqa: E402
 from twin.observable import EvidenceUnavailable  # noqa: E402
 from twin.planning_evidence import PlanningQuestion  # noqa: E402
@@ -35,7 +35,7 @@ def app_bundle():
         for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
             env.delenv(name, raising=False)
         env.setenv("DEMO_OPEN_ACCESS", "true")
-        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app = planning_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
         st = app.state
         return st, st.store.list_equipment(), build_equipment_adjacency(st.scenario_dir)

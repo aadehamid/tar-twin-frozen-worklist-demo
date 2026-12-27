@@ -587,7 +587,7 @@ export const ClustersCutLineView: React.FC<ClustersCutLineViewProps> = ({
                           {it.lookback_temp_repair_id && <span className="pill danger">Lookback {it.lookback_temp_repair_id}</span>}
                           {it.ifc_gate_status === "missing_ifc_warning" && <span className="pill warn">Missing T-18 IFC</span>}
                           {it.ifc_gate_status === "ifc_verified" && <span className="pill ok">T-18 IFC</span>}
-                          {it.nii_candidate && <span className="pill info">NII deferral</span>}
+                          {it.nii_candidate && <span className="pill info">NII review flag</span>}
                           {it.requires_downtime === false && <span className="pill warn">Online candidate</span>}
                           {it.damage_mechanism && <span className="tone-muted">{it.damage_mechanism}</span>}
                         </div>

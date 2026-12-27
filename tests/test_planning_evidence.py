@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 sys.path.insert(0, str(ROOT / "apps/twin/backend"))
 
+from world_bundle_example import OT, example_world, planning_app, planning_files
 from twin.job_packs_erp import ErpClient
 from twin.schedule_simops import P6ScheduleClient, optimize_schedule_cutline
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
@@ -103,8 +104,7 @@ def test_reader_errors_never_reveal_the_projection(kind):
                 raise PermissionError("private details")
             return [{}]
     opts = dict(data_dir=DATA, observable_reader=Broken(), ppc_session_token=None if kind == "missing" else "session")
-    for read in (P6ScheduleClient(**opts).get_schedule_and_simops, ErpClient(**opts).get_materials_readiness,
-                 OtHistorianClient(**opts).get_iow_drift):
+    for read in (P6ScheduleClient(**opts).get_schedule_and_simops, ErpClient(**opts).get_materials_readiness):
         with pytest.raises(EvidenceUnavailable) as err:
             read()
         assert "private details" not in str(err.value)
@@ -255,7 +255,7 @@ def test_ledger_reads_each_dataset_once_from_the_same_reader(monkeypatch):
         calls.append(dataset)
         return original(self, dataset)
 
-    state = create_app(scenario_dir=DATA / "scenario", auth_mode="local").state
+    state = planning_app(scenario_dir=DATA / "scenario", auth_mode="local").state
     monkeypatch.setattr(ObservableClient, "_project", count)
     build_lifecycle_ledgers(data_dir=DATA, ot_client=state.ot_client, discovery_engine=state.discovery_engine)
     assert sorted(calls) == ["erp", "ot", "people", "schedule"]
@@ -282,7 +282,6 @@ def test_an_unavailable_register_never_satisfies_a_gate(role, monkeypatch):
 
 
 def test_unreleased_calendar_cannot_show_a_green_order():
-    from twin.job_packs_erp import ErpClient
     result = ErpClient(data_dir=DATA, ppc_role="TAR Manager").get_materials_readiness()
     assert result["tar_start_utc"] is None
     assert result["purchase_orders"]
@@ -304,7 +303,7 @@ def test_cost_history_retains_the_variance_label():
 def test_pinned_authority_and_role_receipt_are_required_independently():
     from twin.observable import EvidenceUnavailable
 
-    schedule = P6ScheduleClient(data_dir=DATA)
+    schedule = P6ScheduleClient(data_dir=DATA, world=example_world(planning_files()), world_mode="pinned")
     access = schedule._v2_loader.manifest["access_history"]
     receipt = access["deliveries"]["schedule"]["2028-03-15T00:00:00Z"]["receipts"].pop("Planner")
     hidden = schedule.get_schedule_and_simops(as_of_month="T-0")
@@ -318,7 +317,7 @@ def test_pinned_authority_and_role_receipt_are_required_independently():
 
 
 def test_receipts_cover_individual_events_and_stream_assessments():
-    ot = OtHistorianClient(data_dir=DATA)
+    ot = OtHistorianClient(data_dir=DATA, world=example_world(planning_files()), world_mode="pinned")
     history = ot._v2_loader.manifest["access_history"]
     final = "2028-04-01T00:00:00Z"
     history["deliveries"]["ot"][final]["receipts"]["Planner"]["available_at_utc"] = "2028-04-01T00:00:01Z"
@@ -339,7 +338,7 @@ def test_receipts_cover_individual_events_and_stream_assessments():
 def test_replay_cannot_use_another_principal_or_its_later_authority(case):
     from twin.observable import EvidenceUnavailable
 
-    client = P6ScheduleClient(data_dir=DATA)
+    client = P6ScheduleClient(data_dir=DATA, world=example_world(planning_files()), world_mode="pinned")
     history = client._v2_loader.manifest["access_history"]
     grants = history["grants"][history["offline_principals"]["Planner"]]
     receipt = history["deliveries"]["schedule"]["2028-03-15T00:00:00Z"]["receipts"]["Planner"]
@@ -378,7 +377,7 @@ def test_replay_cannot_use_another_principal_or_its_later_authority(case):
 
 
 def test_access_is_checked_at_cutoff_after_the_role_received_the_schedule():
-    client = P6ScheduleClient(data_dir=DATA)
+    client = P6ScheduleClient(data_dir=DATA, world=example_world(planning_files()), world_mode="pinned")
     history = client._v2_loader.manifest["access_history"]
     grant, = history["grants"][history["offline_principals"]["Planner"]]
     grant["recorded_at_utc"] = grant["start_utc"] = "2028-03-20T00:00:00Z"
@@ -387,9 +386,9 @@ def test_access_is_checked_at_cutoff_after_the_role_received_the_schedule():
 
 
 def test_no_invalid_telemetry_is_a_receipt():
-    client = OtHistorianClient(data_dir=DATA)
+    client = OtHistorianClient(data_dir=DATA, world=example_world(planning_files()), world_mode="pinned")
     client._v2_loader.manifest["access_history"]["deliveries"]["ot"] = {}
-    for stream in client._v2_loader.ot["asset_streams"]:
+    for stream in client.world.slices[OT]["asset_streams"]:
         stream["points"] = [{"published_at_utc": "bad date"}]
     assert client.get_iow_drift()["streams"] == []
 

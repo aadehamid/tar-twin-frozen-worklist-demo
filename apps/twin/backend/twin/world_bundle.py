@@ -4,8 +4,8 @@ PPC can publish a bundle: one folder with a manifest that names every file and i
 module opens it from a local folder, or fetches it from a read-only PPC address with a session token.
 Both ways end in the same checks against the digest in data/upstream/world-bundle/lock.json.
 
-There is one Unit 5A. The workshop runs on the frozen copies in unit5a-v1/ and unit5a-v2/, so a
-bundle whose equipment, schedule, orders, readings or trade limits differ from them is refused.
+Check the publisher's projections against each other. The old workshop archives have no
+authority over the values in a newly issued history.
 
 world_bundle_consumer.py is a verbatim copy of the file that PPC gives to its readers. Do not edit
 it: take a new copy with a new bundle.
@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import hashlib
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote, urlsplit
 
 from twin import world_bundle_consumer as consumer
+from twin.unit5a_history import check_history, scoped_roles
 
 UPSTREAM = Path(__file__).resolve().parents[4] / "data" / "upstream"
 LOCK_VERSION = "world-bundle-lock/1"
@@ -29,14 +32,10 @@ DERIVED, SCENARIO_ASSUMPTION = "DERIVED", "SCENARIO_ASSUMPTION"
 ECONOMICS = "projections/unit5a/outage_economics.json"
 SCHEDULE = "projections/unit5a/schedule.json"
 WORKFORCE = "projections/workforce_v2/view_unit5a_tar.json"
-# Each slice of the bundle and the frozen copy that it has to equal.
-FROZEN = {
-    "projections/unit5a/equipment_master.json": "unit5a-v1/plant/equipment-master.json",
-    SCHEDULE: "unit5a-v2/schedule/unit5a-p6-baseline.json",
-    "projections/unit5a/erp.json": "unit5a-v2/erp/unit5a-erpnext-projection.json",
-    "projections/unit5a/ot_operating_windows.json": "unit5a-v2/ot/unit5a-iow-telemetry-t12-t0.json",
-}
-PEOPLE, PROCESS_BASIS = "unit5a-v2/people/unit5a-epg-roles.json", "unit5a-v1/plant/process-basis.json"
+EQUIPMENT = "projections/unit5a/equipment_master.json"
+OT = "projections/unit5a/ot_operating_windows.json"
+ERP = "projections/unit5a/erp.json"
+PROJECTIONS = (EQUIPMENT, SCHEDULE, ERP, OT, ECONOMICS, WORKFORCE)
 LARGEST_MANIFEST = 16_000_000
 
 
@@ -54,9 +53,12 @@ class Unit5A(NamedTuple):
     world_version: str
     outage: OutageValue
     slices: dict[str, Any]
+    observable_cutoff: str
+    roles: frozenset[str]
+    manifest_sha256: str
 
 
-def pinned_digest(folder: Path = UPSTREAM / "world-bundle") -> str:
+def _lock(folder: Path) -> dict:
     """Return the manifest digest of the bundle that this repository has accepted."""
     lock = consumer.read_json((folder / "lock.json").read_bytes())
     if not isinstance(lock, dict) or set(lock) != LOCK_KEYS or lock["schema_version"] != LOCK_VERSION:
@@ -65,7 +67,17 @@ def pinned_digest(folder: Path = UPSTREAM / "world-bundle") -> str:
         raise consumer.BundleRefused("world_bundle_consumer.py is not the copy that the lockfile names")
     if lock["expected_manifest_sha256"] is None:
         raise consumer.BundleRefused(f"no bundle is pinned: {lock['note']}")
-    return lock["expected_manifest_sha256"]
+    version = lock["bundle_version"]
+    if not isinstance(version, str) or not version.strip():
+        raise consumer.BundleRefused("the lockfile needs a bundle version")
+    digest = lock["expected_manifest_sha256"]
+    if not isinstance(digest, str) or not consumer._SHA256.fullmatch(digest):
+        raise consumer.BundleRefused("the lockfile needs a manifest SHA-256")
+    return lock
+
+
+def pinned_digest(folder: Path = UPSTREAM / "world-bundle") -> str:
+    return _lock(folder)["expected_manifest_sha256"]
 
 
 def workshop_value(scenario: Mapping[str, Any]) -> OutageValue:
@@ -78,60 +90,88 @@ def workshop_value(scenario: Mapping[str, Any]) -> OutageValue:
     return OutageValue(100 * dollars, label)
 
 
-def _frozen(upstream: Path, name: str) -> Any:
-    return consumer.read_json((upstream / name).read_bytes())
+def duration_example(cents_per_day: int | None) -> float | None:
+    """Return dollars for the workshop's 0.3 day illustration, rounded once to cents."""
+    if cents_per_day is None:
+        return None
+    cents = (abs(cents_per_day) * 3 + 5) // 10
+    return (-cents if cents_per_day < 0 else cents) / 100
 
 
-def unit5a_problems(held: Mapping[str, Any], upstream: Path = UPSTREAM) -> list[str]:
-    """Say where the bundle's Unit 5A differs from the frozen one or from itself. An empty list means nowhere."""
-    problems = [f"{name} differs from the frozen {copy}" for name, copy in FROZEN.items() if held[name] != _frozen(upstream, copy)]
-    people, view = _frozen(upstream, PEOPLE), held[WORKFORCE]
-    if not isinstance(view, dict) or view.get("read_only") is not True:
-        return [*problems, f"{WORKFORCE} is not marked as read only"]
-    if view.get("craft_daily_caps") != people["craft_daily_caps"]:
-        problems.append(f"{WORKFORCE} has other trade limits than the frozen {PEOPLE}")
-    if [row.get("role") for row in view.get("allowed_roles", [])] != people["allowed_roles"]:
-        problems.append(f"{WORKFORCE} has other roles than the frozen {PEOPLE}")
+def _matches_cents(value: Any, cents: int) -> bool:
+    return type(value) in (int, float) and Decimal(str(value)) * 100 == cents
+
+
+def _check_projections(held: dict) -> OutageValue:
+    for name, doc in held.items():
+        if not isinstance(doc, dict) or (name != WORKFORCE and doc.get("unit_id") != "5A"):
+            raise consumer.BundleRefused(f"Expected Unit 5A in {name}")
+    if (held[EQUIPMENT].get("facility_id") != "SITE-REF-A"
+            or any(held[k].get("site_code") != "SITE-REF-A" for k in (SCHEDULE, ERP, OT))
+            or held[SCHEDULE].get("event_id") != "TAR-5A-2028"
+            or held[ECONOMICS].get("event_id", "TAR-5A-2028") != "TAR-5A-2028"):
+        raise consumer.BundleRefused("Expected the Unit 5A site and turnaround")
+    check_history(held[OT], held[EQUIPMENT])
     costs = held[ECONOMICS]
-    per_day, days = (costs.get(key) for key in ("lost_margin_cents_per_day", "planned_duration_days")) if isinstance(costs, dict) else (None, None)
-    if type(per_day) is not int or type(days) is not int:
-        return [*problems, f"{ECONOMICS} has no whole cents and days"]
+    per_day, days = costs.get("lost_margin_cents_per_day"), costs.get("planned_duration_days")
+    if type(per_day) is not int or type(days) is not int or days <= 0:
+        raise consumer.BundleRefused(f"{ECONOMICS} has no whole cents and days")
     if costs.get("provenance_class") != DERIVED or costs.get("currency") != "USD":
-        problems.append(f"the lost margin of PPC is a {DERIVED} figure in USD, and {ECONOMICS} says otherwise")
-    if costs.get("planned_lost_margin_cents") != per_day * days:
-        problems.append("the planned lost margin is not the daily one times the planned days")
-    plan = held[SCHEDULE].get("economics", {}) if isinstance(held[SCHEDULE], dict) else {}
-    basis = _frozen(upstream, PROCESS_BASIS)["lpo_economics"]
-    if round(100 * plan.get("lp_daily_outage_margin_usd", 0)) != per_day or plan.get("planned_duration_days") != days:
-        problems.append("the schedule and the economics of the bundle disagree about the lost margin")
-    if per_day // 100 != basis["ppc_lp_lpo_usd_per_day"]:
-        problems.append(f"the lost margin differs from the frozen {PROCESS_BASIS}")
-    return problems
+        raise consumer.BundleRefused(f"the lost margin of PPC is a {DERIVED} figure in USD")
+    shifts, hours = (held[SCHEDULE].get(key) for key in ("total_shifts", "shift_hours"))
+    if shifts is not None or hours is not None:
+        if type(shifts) is not int or type(hours) is not int or shifts <= 0 or hours <= 0 or shifts * hours != days * 24:
+            raise consumer.BundleRefused("the scheduled shifts disagree with the planned outage duration")
+    total = costs.get("planned_lost_margin_cents")
+    if type(total) is not int or total != per_day * days:
+        raise consumer.BundleRefused("the planned lost margin is not the daily one times the planned days")
+    plan = held[SCHEDULE].get("economics")
+    if (not isinstance(plan, dict) or type(plan.get("planned_duration_days")) is not int
+            or plan["planned_duration_days"] != days or not _matches_cents(plan.get("lp_daily_outage_margin_usd"), per_day)
+            or not _matches_cents(plan.get("planned_total_lpo_usd"), total)):
+        raise consumer.BundleRefused("the schedule and the economics of the bundle disagree about the lost margin")
+    return OutageValue(per_day, DERIVED)
+
+
+def _observable_entries(manifest: dict) -> dict:
+    """Refuse restricted paths before opening a payload locally or asking PPC for it."""
+    problems = consumer.manifest_problems(manifest)
+    if problems:
+        raise consumer.BundleRefused("; ".join(problems))
+    entries = consumer._entries(manifest["files"])
+    for name in entries:
+        if consumer.HOLDOUT in name or consumer.forbidden_tokens(name.encode("utf-8")):
+            raise consumer.BundleRefused("A restricted file is outside the observable bundle")
+    return entries
 
 
 def open_unit5a(folder: Path, expected_manifest_sha256: str | None = None, *, upstream: Path = UPSTREAM) -> Unit5A:
     """Check a bundle and PPC's shared cases, and return its Unit 5A."""
-    digest = pinned_digest(upstream / "world-bundle") if expected_manifest_sha256 is None else expected_manifest_sha256
+    lock = _lock(upstream / "world-bundle") if expected_manifest_sha256 is None else None
+    digest = lock["expected_manifest_sha256"] if lock else expected_manifest_sha256
+    _observable_entries(consumer._pinned(folder, consumer.MANIFEST, digest))
     manifest, files = consumer.open_bundle(folder, digest)
-    wanted = (*FROZEN, ECONOMICS, WORKFORCE, consumer.VECTORS)
+    if lock and manifest["bundle_version"] != lock["bundle_version"]:
+        raise consumer.BundleRefused("the bundle version disagrees with the lockfile")
+    wanted = (*PROJECTIONS, consumer.VECTORS)
     missing = [name for name in wanted if name not in files]
     if missing:
         raise consumer.BundleRefused(f"the bundle has no {missing}")
     wrong = consumer.vector_problems(consumer.read_json(files[consumer.VECTORS]))
     if wrong:
         raise consumer.BundleRefused(f"this reader answers a shared case wrongly: {wrong[:3]}")
-    held = {name: consumer.read_json(files[name]) for name in wanted[:-1]}
-    problems = unit5a_problems(held, upstream)
-    if problems:
-        raise consumer.BundleRefused(f"the bundle tells of another Unit 5A: {problems[:3]}")
-    outage = OutageValue(held[ECONOMICS]["lost_margin_cents_per_day"], DERIVED)
-    return Unit5A(manifest["bundle_version"], manifest["world_version"], outage, held)
+    held = {name: consumer.read_json(files[name]) for name in PROJECTIONS}
+    outage = _check_projections(held)
+    roles = scoped_roles(held[WORKFORCE], manifest["principal_scope"])
+    return Unit5A(manifest["bundle_version"], manifest["world_version"], outage, held,
+                  manifest["observable_cutoff"], roles, digest)
 
 
 # -- the live way ---------------------------------------------------------------------------
 
 
-def http_reader(address: str, token: str) -> Callable[[str, int], bytes]:
+@contextmanager
+def http_reader(address: str, token: str) -> Iterator[Callable[[str, int], bytes]]:
     """Return a function that reads one file of the bundle from PPC. It only ever sends GET."""
     import httpx  # The offline way needs the standard library alone.
 
@@ -147,8 +187,9 @@ def http_reader(address: str, token: str) -> Callable[[str, int], bytes]:
         # A redirect is refused, because the token would go to another place.
         found = bytearray()
         try:
-            with httpx.stream("GET", f"{address.rstrip('/')}/{quote(name)}", headers={"Authorization": f"Bearer {token.strip()}"},
-                              follow_redirects=False, timeout=20.0) as response:
+            # Share the connection but send only the configured bearer token.
+            client.cookies.clear()
+            with client.stream("GET", f"{address.rstrip('/')}/{quote(name)}") as response:
                 if response.status_code != 200:
                     raise consumer.BundleRefused(f"PPC answers {response.status_code} for {name}")
                 for piece in response.iter_bytes():
@@ -159,7 +200,9 @@ def http_reader(address: str, token: str) -> Callable[[str, int], bytes]:
             raise consumer.BundleRefused(f"PPC does not answer for {name}: {type(error).__name__}") from None
         return bytes(found)
 
-    return read
+    with httpx.Client(headers={"Authorization": f"Bearer {token.strip()}"},
+                      follow_redirects=False, timeout=20.0) as client:
+        yield read
 
 
 def fetch_bundle(read: Callable[[str, int], bytes], expected_manifest_sha256: str, folder: Path) -> None:
@@ -167,12 +210,11 @@ def fetch_bundle(read: Callable[[str, int], bytes], expected_manifest_sha256: st
     data = read(consumer.MANIFEST, LARGEST_MANIFEST)
     if hashlib.sha256(data).hexdigest() != expected_manifest_sha256:
         raise consumer.BundleRefused("PPC serves another bundle than the pinned one")
-    manifest = consumer.read_json(data)
-    problems = consumer.manifest_problems(manifest)
-    if problems:
-        raise consumer.BundleRefused("; ".join(problems))
+    if consumer.forbidden_tokens(data):
+        raise consumer.BundleRefused("the manifest holds a forbidden token")
+    entries = _observable_entries(consumer.read_json(data))
     (folder / consumer.MANIFEST).write_bytes(data)
-    for name, entry in consumer._entries(manifest["files"]).items():
+    for name, entry in entries.items():
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(read(name, entry["bytes"]))
@@ -182,17 +224,20 @@ def open_live_unit5a(address: str, token: str, expected_manifest_sha256: str | N
     """Fetch the pinned bundle from PPC and open it with the checks of a local one. Nothing stays on this machine."""
     digest = pinned_digest(upstream / "world-bundle") if expected_manifest_sha256 is None else expected_manifest_sha256
     with tempfile.TemporaryDirectory() as folder:
-        fetch_bundle(http_reader(address, token), digest, Path(folder))
-        return open_unit5a(Path(folder), digest, upstream=upstream)
+        with http_reader(address, token) as read:
+            fetch_bundle(read, digest, Path(folder))
+        return open_unit5a(Path(folder), expected_manifest_sha256, upstream=upstream)
 
 
 def from_environment(environment: Mapping[str, str], *, upstream: Path = UPSTREAM) -> tuple[str, Unit5A | None]:
-    """Open the bundle that the settings name. Without one the Twin runs on the frozen copies alone."""
+    """Open the bundle that the settings name. A missing source leaves the operating history unknown."""
     folder, address = (environment.get(name, "").strip() for name in ("WORLD_BUNDLE_DIR", "WORLD_BUNDLE_URL"))
     if folder and address:
         raise consumer.BundleRefused("name a folder or an address for the world bundle, not both")
+    if (folder or address) and environment.get("PPC_OBSERVABLE_API_URL", "").strip():
+        raise consumer.BundleRefused("use a single PPC source for this instance")
     if folder:
         return "pinned", open_unit5a(Path(folder), upstream=upstream)
     if address:
         return "live", open_live_unit5a(address, environment.get("PPC_SESSION_TOKEN", ""), upstream=upstream)
-    return "frozen", None
+    return "not_established", None

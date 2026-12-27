@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { operatingMonths as MONTHS } from "../operatingHistory";
 import { twinApi } from "../api";
 import type { DiscoveryCaseRecord, DiscoveryRiskResponse, JobPacksResponse, WorkPackageRecord } from "../types";
 import { OrderSources } from "./OrderSources";
@@ -16,10 +17,6 @@ interface JobPacksRiskViewProps {
   theme: "light" | "dark";
   onSelectTag: (tag: string) => void;
 }
-
-const MONTHS = [
-  "T-12", "T-11", "T-10", "T-9", "T-8", "T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "T-0",
-];
 
 function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
@@ -131,7 +128,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
 
   // Filter If-Found kits strictly to kits matching the chosen discovery equipment tag and API 579 part
   const matchingKitsForCase = useMemo(() => {
-    if (!syncedRisk) return [];
+    if (!syncedRisk?.monte_carlo) return [];
     return syncedRisk.if_found_kits.filter(
       (k) =>
         k.equipment_tags.includes(caseTag.trim()) &&
@@ -359,7 +356,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   );
 
   const sCurveData = useMemo(() => {
-    if (!syncedRisk) return [];
+    if (!syncedRisk?.monte_carlo) return [];
     const pts = syncedRisk.monte_carlo.s_curve_points;
     const mc = syncedRisk.monte_carlo;
     return [
@@ -441,9 +438,9 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">ERP source ({syncedJobPacks.erp_readiness.as_of_month})</span>
               <strong className="wave-a-metric-val">
-                {syncedJobPacks.erp_readiness.envelope.data_mode === "ppc_live"
-                  ? "PPC ERPNext live"
-                  : "PPC unit5a-v2 projection"}
+                {syncedJobPacks.erp_readiness.envelope.source_system.startsWith("ppc_world_model_v2")
+                  ? "PPC World Model v2"
+                  : syncedJobPacks.erp_readiness.envelope.data_mode === "ppc_live" ? "PPC ERPNext live" : "Issued ERP register"}
               </strong>
             </div>
             <div className="wave-a-metric">
@@ -463,12 +460,14 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Discovery P50 / P80 ({syncedRisk.as_of_month})</span>
               <strong className="wave-a-metric-val tabular-nums">
-                {fmtUsd(syncedRisk.monte_carlo.p50_cost_usd)} / {fmtUsd(syncedRisk.monte_carlo.p80_cost_usd)}
+                {syncedRisk.monte_carlo
+                  ? `${fmtUsd(syncedRisk.monte_carlo.p50_cost_usd)} / ${fmtUsd(syncedRisk.monte_carlo.p80_cost_usd)}`
+                  : "Not established"}
               </strong>
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Discovery P90 hours</span>
-              <strong className="wave-a-metric-val tabular-nums">{syncedRisk.monte_carlo.p90_hours} h</strong>
+              <strong className="wave-a-metric-val tabular-nums">{syncedRisk.monte_carlo ? `${syncedRisk.monte_carlo.p90_hours} h` : "Not established"}</strong>
             </div>
           </div>
 
@@ -517,6 +516,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
               </div>
             </div>
             <div className="wave-a-panel">
+              {syncedRisk.monte_carlo ? <>
               <PlotlyChart
                 data={sCurveData}
                 layout={sCurveLayout}
@@ -529,7 +529,9 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                 {fmtUsd(syncedRisk.deterministic_base_scope.planned_cost_usd)}, {syncedRisk.deterministic_base_scope.record_count} Base assets) is separated from historical 2025 Emergent (
                 {fmtUsd(syncedRisk.historical_growth_buckets_2025.Emergent?.actual_cost_usd ?? 0)}) and Discovery (
                 {fmtUsd(syncedRisk.historical_growth_buckets_2025.Discovery?.actual_cost_usd ?? 0)}) buckets.
+                {" "}{syncedRisk.operating_basis}
               </p>
+              </> : <p>Discovery cost is not established. Check the issued operating history and prior work records.</p>}
             </div>
           </div>
 
@@ -765,43 +767,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                 </table>
               </div>
 
-              <h4>
-                Tabular discovery priors ({syncedRisk.model_predictions.provenance},{" "}
-                {syncedRisk.model_predictions.model_backend.replaceAll("_", " ")})
-              </h4>
               <p className="wave-a-footnote">{syncedRisk.model_predictions.model_note}</p>
-              {syncedRisk.model_predictions.cutoff_status !== "available_as_of_t0" ? (
-                <p className="wave-a-advisory-box">
-                  Offline tabular snapshot is anchored at T-0 and withheld during earlier {syncedRisk.as_of_month} replays (INFO-001).
-                </p>
-              ) : (
-                <div className="wave-a-psv-scroll">
-                  <table className="wave-a-table">
-                    <thead>
-                      <tr>
-                        <th>Asset</th>
-                        <th>IOW status</th>
-                        <th>Discovery prob.</th>
-                        <th>Exp. hours</th>
-                        <th>RBWS flag</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {syncedRisk.model_predictions.asset_predictions.slice(0, 10).map((row) => (
-                        <tr key={row.equipment_tag}>
-                          <td>
-                            <strong>{row.equipment_tag}</strong>
-                          </td>
-                          <td>{row.latest_iow_status.replaceAll("_", " ")}</td>
-                          <td className="tabular-nums">{Math.round(row.discovery_probability * 100)}%</td>
-                          <td className="tabular-nums">{row.expected_discovery_hours} h</td>
-                          <td>{row.rbws_repeat_no_defect_flag ? "Repeat no-defect" : "Active risk"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
             </div>
 
             <div className="wave-a-panel">

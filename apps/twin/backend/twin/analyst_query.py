@@ -516,7 +516,10 @@ def query(result: Result, read: Read, data: Dataset, prior: list[dict] | None = 
     count = len(selected)
     if read.source == "signals" and (read.by == "status" or any(
             condition(clause)[0] == "status" for clause in read.where)):
-        result.warn("This selection uses the latest status. Cumulative hours cover all severities.")
+        result.warn(
+            "This selection uses the latest status. For modeled readings, cumulative hours "
+            "count time above the standard limit. Other hours are inherited assumptions."
+        )
         if read.measure == "excursion_hours":
             return []
     if signal_hours and count > 1:

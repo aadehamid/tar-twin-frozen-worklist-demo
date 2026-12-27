@@ -16,7 +16,6 @@
   "ot_h2_tag": "REFA.DHT.FI_5101.PV",
   "planned_duration_days": 28,
   "budget_target_usd": 22000000,
-  "ppc_lp_lpo_usd_per_day": 1979059,
   "workshop_default_lpo_usd_per_day": 2000000,
   "workshop_default_lpo_provenance": "SCENARIO_ASSUMPTION",
   "ap_networks_benchmarks": {

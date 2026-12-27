@@ -49,6 +49,8 @@ def _start_server(tmp_path: Path):
 
 
 def _launch_chromium(p):
+    if executable := os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"):
+        return p.chromium.launch(headless=True, executable_path=executable)
     try:
         return p.chromium.launch(headless=True)
     except Exception:

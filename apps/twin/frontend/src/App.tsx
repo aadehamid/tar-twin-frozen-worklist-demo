@@ -34,18 +34,14 @@ import type {
   AuthMember,
   BaselineSummary,
   ClustersPayload,
-  CutLineResult,
   CutLineRunRecord,
-  DebriefReport,
   ExerciseSummary,
   ExploreFollowUp,
   ExploreResponse,
-  KpisSummary,
   MatchingSummary,
   PlotLayer,
   ScopeItem,
   TwinView,
-  ValuePanelData,
 } from "./types";
 
 
@@ -123,12 +119,9 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const [matchingSummary, setMatchingSummary] = useState<MatchingSummary | null>(null);
   const [reviewQueue, setReviewQueue] = useState<ScopeItem[]>([]);
   const [clusters, setClusters] = useState<ClustersPayload | null>(null);
-  const [cutLine, setCutLine] = useState<CutLineResult | null>(null);
   const [savedCutLineRuns, setSavedCutLineRuns] = useState<CutLineRunRecord[]>([]);
   const [baseline, setBaseline] = useState<BaselineSummary | null>(null);
-  const [kpis, setKpis] = useState<KpisSummary | null>(null);
-  const [valuePanel, setValuePanel] = useState<ValuePanelData | null>(null);
-  const [debrief, setDebrief] = useState<DebriefReport | null>(null);
+  const [reportRevision, refreshReports] = useState(0);
   const [raiseModalTag, setRaiseModalTag] = useState<string | null>(null);
   const [budgetUsd, setBudgetUsd] = useState<number>(22_000_000);
   const [budgetMode, setBudgetMode] = useState<"usd" | "hours">("usd");
@@ -198,30 +191,52 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
     if (tag && tag !== selectedTag) navigate({ tag }, true);
   }, [scopeItems, selectedRequestId, selectedTag, navigate]);
 
+  // Keep the operating date independent of the write-capable exercise sync.
+  const sessionKey = JSON.stringify([authMember?.user_id, authMember?.effective_role, authMember?.is_admin, actAsValue]);
+  const exerciseKey = JSON.stringify([exerciseId, sessionKey]);
+  const reportKey = ready && !authRefreshing
+    ? JSON.stringify([exerciseKey, asOfMonth, reportRevision])
+    : null;
+  const reports = useRead(reportKey, async (signal) => {
+    const [kpis, value] = await Promise.all([
+      twinApi.kpis(exerciseId, asOfMonth, signal),
+      twinApi.valuePanel(exerciseId, asOfMonth, signal),
+    ]);
+    if (value.as_of_month !== asOfMonth || kpis.as_of_month !== asOfMonth ||
+        value.exercise_id !== exerciseId || kpis.exercise_id !== exerciseId) {
+      throw new Error("The response does not match this exercise and month.");
+    }
+    return { kpis, value };
+  }, scopeItems);
+  const kpis = reports.data?.kpis ?? null;
+  const debrief = useRead(view === "debrief" ? reportKey : null,
+    (signal) => twinApi.debrief(exerciseId, asOfMonth, signal), scopeItems);
+
+  const cutOptions = { month: asOfMonth, budgetMode, hoursTarget, forceIncludeIds, forceExcludeIds };
+  const cutPreview = useRead(
+    reportKey && JSON.stringify([reportKey, budgetUsd, cutOptions]),
+    (signal) => twinApi.evaluateCutLine(budgetUsd, exerciseId, undefined, undefined, { ...cutOptions, signal }),
+    scopeItems,
+  );
+  const cutLine = cutPreview.data?.as_of_month === asOfMonth ? cutPreview.data : null;
+
   const refreshScopeData = useCallback(
-    async (targetBudget: number, targetExerciseId: string, existingItems?: ScopeItem[]) => {
-      const [items, summary, queue, cl, clEval, runs, bl, kp, vp, deb] = await Promise.all([
+    async (targetExerciseId: string, existingItems?: ScopeItem[]) => {
+      const [items, summary, queue, cl, runs, bl] = await Promise.all([
         existingItems ?? twinApi.scopeItems(targetExerciseId),
         twinApi.matchingSummary(targetExerciseId),
         twinApi.reviewQueue(targetExerciseId),
         twinApi.clusters(targetExerciseId),
-        twinApi.evaluateCutLine(targetBudget, targetExerciseId).catch(() => null),
         twinApi.cutLineRuns(targetExerciseId),
         twinApi.baseline(targetExerciseId),
-        twinApi.kpis(targetExerciseId),
-        twinApi.valuePanel(targetExerciseId),
-        twinApi.debrief(targetExerciseId),
       ]);
       setScopeItems(items);
       setMatchingSummary(summary);
       setReviewQueue(queue);
       setClusters(cl);
-      setCutLine(clEval);
       setSavedCutLineRuns(runs);
       setBaseline(bl);
-      setKpis(kp);
-      setValuePanel(vp);
-      setDebrief(deb);
+      refreshReports((n) => n + 1);
     },
     []
   );
@@ -257,7 +272,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             // Read-only visitors cannot trigger sync on a planning exercise.
           }
         }
-        if (!cancelled) await refreshScopeData(budgetUsd, exerciseId, needsSync ? undefined : items);
+        if (!cancelled) await refreshScopeData(exerciseId, needsSync ? undefined : items);
       } catch (err) {
         if (!cancelled) setBootError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -273,51 +288,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
     };
   }, [exerciseId, authMode, mode.demo_open_access, refreshScopeData, token, actAsValue]);
 
-  const evaluateCutLineWithOpts = async (opts: {
-    nextBudgetUsd?: number;
-    nextMode?: "usd" | "hours";
-    nextHoursTarget?: number;
-    nextForceInclude?: string[];
-    nextForceExclude?: string[];
-  }) => {
-    const b = opts.nextBudgetUsd ?? budgetUsd;
-    const m = opts.nextMode ?? budgetMode;
-    const h = opts.nextHoursTarget ?? hoursTarget;
-    const fi = opts.nextForceInclude ?? forceIncludeIds;
-    const fe = opts.nextForceExclude ?? forceExcludeIds;
-    setBudgetUsd(b);
-    setBudgetMode(m);
-    setHoursTarget(h);
-    setForceIncludeIds(fi);
-    setForceExcludeIds(fe);
-    try {
-      const res = await twinApi.evaluateCutLine(b, exerciseId, undefined, undefined, {
-        budgetMode: m,
-        hoursTarget: h,
-        forceIncludeIds: fi,
-        forceExcludeIds: fe,
-      });
-      setCutLine(res);
-    } catch {
-      setCutLine(null);
-    }
-  };
-
-  const handleBudgetChange = async (newBudget: number) => {
-    await evaluateCutLineWithOpts({ nextBudgetUsd: newBudget });
-  };
-
   const handleSaveCutLineOption = async (saveName: string) => {
-    const res = await twinApi.evaluateCutLine(budgetUsd, exerciseId, saveName, token, {
-      budgetMode,
-      hoursTarget,
-      forceIncludeIds,
-      forceExcludeIds,
-    });
-    setCutLine(res);
-    const [runs, deb] = await Promise.all([twinApi.cutLineRuns(exerciseId), twinApi.debrief(exerciseId)]);
-    setSavedCutLineRuns(runs);
-    setDebrief(deb);
+    await twinApi.evaluateCutLine(budgetUsd, exerciseId, saveName, token, cutOptions);
+    setSavedCutLineRuns(await twinApi.cutLineRuns(exerciseId));
+    refreshReports((n) => n + 1);
   };
 
   const handleSyncNow = async () => {
@@ -328,7 +302,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
       await twinApi.sync(exerciseId, true, token, activeEx?.epoch);
       const exList = await twinApi.exercises().catch(() => exercises);
       setExercises(exList);
-      await refreshScopeData(budgetUsd, exerciseId);
+      await refreshScopeData(exerciseId);
     } catch (err) {
       setBootError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -384,7 +358,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
       if (hl.sheet_no) setActiveSheet(hl.sheet_no);
       if (hl.layer) setPlotLayer(hl.layer);
       if (typeof hl.budget_usd === "number") {
-        await handleBudgetChange(hl.budget_usd);
+        setBudgetUsd(hl.budget_usd);
       }
       if (hl.view && (["plot", "pid", "graph", "trace", "review", "lab", "clusters", "kpis"] as string[]).includes(hl.view)) {
         if (hl.view === "graph") setGraphOrigin("explore");
@@ -489,7 +463,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   ) => {
     const activeEx = exercises.find((e) => e.id === exerciseId);
     await twinApi.decideReview(requestId, payload, token, exerciseId, activeEx?.epoch);
-    await refreshScopeData(budgetUsd, exerciseId);
+    await refreshScopeData(exerciseId);
   };
 
   const navGroups: { title: string; items: { id: TwinView; label: string; badge?: number }[] }[] = [
@@ -785,13 +759,13 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </div>
         )}
 
-        {view === "clusters" && !cutLine && (
+        {view === "clusters" && ready && !cutPreview.loading && !cutLine && (
           <div className="notice warn" role="status">Cut line unavailable. Check the repair register and sign-in.</div>
         )}
         {view === "plot" && !ready && <div className="plan-loading" role="status">Checking the work list…</div>}
         {view === "plot" && ready && (
           <PlotPlanView
-            key={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+            key={sessionKey}
             askReady={!authRefreshing}
             askInitialQuestion={askLaunch}
             onAskInitialQuestionConsumed={consumeAskLaunch}
@@ -866,7 +840,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             navigate={navigate}
             signedIn={Boolean(authMember)}
             ready={ready && !authRefreshing}
-            sessionKey={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+            sessionKey={sessionKey}
             onSignIn={() => setLoginModalOpen(true)}
             scopeItems={scopeItems}
             selectedTag={selectedTag}
@@ -880,7 +854,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         {view === "telemetry" && (
           <React.Suspense fallback={<div className="surface-panel">Loading OT telemetry and engineering checks...</div>}>
             <TelemetryEngineeringView
-              key={selectedTag}
+              key={exerciseKey + selectedTag}
+              exerciseId={exerciseId}
               asOfMonth={asOfMonth}
               setAsOfMonth={setAsOfMonth}
               selectedTag={selectedTag}
@@ -900,6 +875,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         {view === "jobpacks" && (
           <React.Suspense fallback={<div className="surface-panel">Loading job packs, ERP readiness, and discovery risk...</div>}>
             <JobPacksRiskView
+              key={exerciseKey}
               onOpenPid={(sheet) => navigate({ view: "pid", sheet })}
               asOfMonth={asOfMonth}
               setAsOfMonth={setAsOfMonth}
@@ -916,6 +892,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         {view === "execution" && (
           <React.Suspense fallback={<div className="surface-panel">Loading execution schedule, SIMOPS, and lifecycle ledgers...</div>}>
             <ExecutionLedgersView
+              key={exerciseKey}
               shift={location.shift}
               onBack={() => navigate({ view: "plot", panel: "shift" })}
               asOfMonth={asOfMonth}
@@ -985,7 +962,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               navigate={navigate}
               signedIn={Boolean(authMember)}
               ready={ready && !authRefreshing}
-              sessionKey={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+              sessionKey={sessionKey}
               onSignIn={() => setLoginModalOpen(true)}
               initialQuestion={askLaunch}
               onInitialQuestionConsumed={consumeAskLaunch}
@@ -1061,7 +1038,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             navigate={navigate}
             signedIn={Boolean(authMember)}
             ready={ready && !authRefreshing}
-            sessionKey={`${authMember?.user_id ?? "guest"}:${authMember?.effective_role ?? ""}:${authMember?.is_admin ? "1" : "0"}:${actAsValue}`}
+            sessionKey={sessionKey}
             initialQuestion={askLaunch}
             onInitialQuestionConsumed={consumeAskLaunch}
             onSignIn={() => setLoginModalOpen(true)}
@@ -1076,27 +1053,27 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             hoursTarget={hoursTarget}
             forceIncludeIds={forceIncludeIds}
             forceExcludeIds={forceExcludeIds}
-            onBudgetChange={handleBudgetChange}
-            onBudgetModeChange={(m) => void evaluateCutLineWithOpts({ nextMode: m })}
-            onHoursTargetChange={(h) => void evaluateCutLineWithOpts({ nextHoursTarget: h })}
+            onBudgetChange={setBudgetUsd}
+            onBudgetModeChange={setBudgetMode}
+            onHoursTargetChange={setHoursTarget}
             onToggleWhatIf={(reqId, action) => {
               let nextInc = forceIncludeIds.filter((id) => id !== reqId);
               let nextExc = forceExcludeIds.filter((id) => id !== reqId);
               if (action === "include") nextInc = [...nextInc, reqId];
               if (action === "exclude") nextExc = [...nextExc, reqId];
-              void evaluateCutLineWithOpts({ nextForceInclude: nextInc, nextForceExclude: nextExc });
+              setForceIncludeIds(nextInc);
+              setForceExcludeIds(nextExc);
             }}
-            onResetWhatIf={() => void evaluateCutLineWithOpts({ nextForceInclude: [], nextForceExclude: [] })}
+            onResetWhatIf={() => {
+              setForceIncludeIds([]);
+              setForceExcludeIds([]);
+            }}
             onSaveCutLineOption={handleSaveCutLineOption}
             onValidateCluster={async (clusterId, decision, note) => {
               const exEpoch = exercises.find((e) => e.id === exerciseId)?.epoch;
               await twinApi.validateCluster(clusterId, decision, note ?? "", exerciseId, token, exEpoch);
-              const [cl, kp] = await Promise.all([
-                twinApi.clusters(exerciseId),
-                twinApi.kpis(exerciseId),
-              ]);
-              setClusters(cl);
-              setKpis(kp);
+              setClusters(await twinApi.clusters(exerciseId));
+              refreshReports((n) => n + 1);
             }}
             onColorCutLineOnPlot={() => {
               setPlotLayer("cut_line");
@@ -1120,17 +1097,23 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             onOpenPlanning={setView}
             baseline={baseline}
             kpis={kpis}
-            valuePanel={valuePanel}
+            valuePanel={reports.data?.value ?? null}
+            error={reports.error}
+            retry={reports.retry}
+            month={asOfMonth}
+            setMonth={setAsOfMonth}
+            onOpenTrends={() => navigate({ view: "telemetry", tag: "R-5102", request: "" })}
             onOpenRaiseModal={(tag) => setRaiseModalTag(tag)}
           />
         )}
 
+        {view === "debrief" && debrief.error && <div className="notice err" role="alert">{debrief.error}</div>}
         {view === "debrief" && (
           <DebriefView
-            debrief={debrief}
+            debrief={debrief.data ?? null}
             onRefresh={async () => {
               await twinApi.sync(exerciseId, true, token);
-              await refreshScopeData(budgetUsd, exerciseId);
+              await refreshScopeData(exerciseId);
             }}
           />
         )}
@@ -1145,6 +1128,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
       {raiseModalTag && (
         <RaiseChangeRequestModal
+          month={asOfMonth}
           exerciseId={exerciseId}
           tag={raiseModalTag}
           authMember={authMember}
@@ -1153,7 +1137,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           onQuickPlannerLogin={handleQuickPlannerLogin}
           onRaised={async () => {
             await twinApi.sync(exerciseId, true, token);
-            await refreshScopeData(budgetUsd, exerciseId);
+            await refreshScopeData(exerciseId);
           }}
           onClose={() => setRaiseModalTag(null)}
         />

@@ -41,6 +41,7 @@ def asset(e: Evidence, out: Result, tag: str):
 def discovery(e: Evidence, out: Result):
     simulation = e.risk["monte_carlo"]
     source = f"Discovery model · {simulation['trials']:,} runs · seed {simulation['seed']} · TAR-5A-2025"
+    source += " · " + e.risk["operating_basis"]
     rows = [[f"P{p}", f"{simulation[f'p{p}_hours']:,.1f}", f"${simulation[f'p{p}_cost_usd']:,.2f}"]
             for p in (10, 50, 80, 90)]
     out.table("Discovery allowance", ["Percentile", "Hours", "Estimate"], rows, source,

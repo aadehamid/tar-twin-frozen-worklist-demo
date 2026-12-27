@@ -84,6 +84,26 @@ The three UTC round-trip checks (`instant_preserves_utc_second`, `instant_preser
 
 `starts_rejects_early_or_off_grid` checks 17 integers (`-4..12`) against private `_calculate()` on one task with `CAL-NIGHT` (`step=2`, `not_before_shift=1`) and zero links. It does not cover dependency links, multi-shift spans, or `simulate()`'s horizon ceiling.
 
+### Local Unit 5A history
+
+The [D26 reader](../data/upstream/world-bundle/README.md) verifies each observable issue against the publisher's contract. Run the [symbolic checks](../scripts/crosshair_unit5a_history.py) from the repository root in Bash.
+
+```bash
+PYTHONPATH="$PWD/apps/twin/backend:$PWD/tests" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 --with z3-solver==5.5.0.0 --with httpx --with pydantic python -m crosshair check --report_all --per_condition_timeout 10 scripts/crosshair_unit5a_history.py
+```
+
+Expect one confirmation for each row. An absent or inconclusive result leaves that claim open even if the command succeeds.
+
+| Check | Bounds |
+| --- | --- |
+| `resource_scope` | One local role, one mapped role, one unrelated resource, each grant present or absent |
+| `visible_receipts` | One header and a separately issued reading, with each receipt present or absent |
+| `inspection_candidate` | Two months, a missing or adverse first point, a required opening and 0 to 744 excursion hours |
+| `temperature_link` | One reactor point and one estimate, with variants for the wrong stream, repeated month and wrong date |
+| `workshop_label` | Whole dollars from -1 to 1 billion and either the assumption or derived label |
+
+These checks do not cover network access, persistent storage or browser behavior. The [reader tests](../tests/test_world_bundle.py) exercise both delivery paths on invented bundles. The [dated API tests](../tests/test_unit5a_history.py) and [generated examples](../tests/test_unit5a_properties.py) cover the observation calendar, role restrictions, gaps, and rounding. A [browser test](../tests/e2e/test_twin_ui.py) checks the KPI and trends with and without history. A private trial cannot certify a released version.
+
 ## 4. Formal specs (Quint)
 
 The workflow is where bugs would hurt credibility most: a change slipping past the log, a baseline that moves, or the twin writing to IMPACT Web outside its workflow. It is specified in Quint, which is built on TLA, the same logic as TLA+, and can be checked with the Apalache or TLC model checkers ([Quint FAQ](https://quint.sh/faq)).
@@ -104,6 +124,12 @@ The [phase 0 spike](spikes/quint-worklist.md) wrote the first version of this sp
 From phase 4 the spec also covers exercises, the clock, roles, concurrent editors and the change process from [interactive-planning.md](interactive-planning.md).
 
 The same spec also produces example traces, such as "add after freeze, sync, review". A small test harness replays them against the real FastAPI services, which ties the spec to the code rather than letting it drift into a separate document. Sync and matching traces are replayed from phase 4, baseline and change traces from phase 6, and planning-mode traces in phase 8, each once the APIs they need exist.
+
+### The operating panel
+
+`specs/operating_history.qnt` models two months, two viewer sessions and one late response racing the current request. A session includes exercise, viewer, role and scope. Only the first session has access. A temperature is available in both months and the life estimate arrives in the second month. The display must match the current selection. A restricted session cannot see a reading. Life needs the temperature and the later date.
+
+Run `quint verify specs/operating_history.qnt --invariant safe --max-steps 6` with Quint 0.35.0 and Apalache 0.62.4. In a disposable copy, replacing the condition in `val accept` with `true` lets an old response cross a session change. The invariant must fail. Restore the original file and repeat. This bounded model checks safety only. It makes no assumption about eventual delivery. The browser test `test_unit5a_operating_panel` holds a real response across a month change. The API tests check the grants, cutoff and published dates separately.
 
 ## Where Bend fits
 

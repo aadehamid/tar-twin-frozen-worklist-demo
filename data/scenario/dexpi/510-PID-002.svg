@@ -18,7 +18,7 @@
   </defs>
   <rect width="1200" height="720" fill="#ffffff"/><rect class="border" x="10" y="10" width="1180" height="700"/>
   <text x="28" y="30" font-size="15" font-weight="700">FEED / EFFLUENT HEAT RECOVERY AND REACTION</text>
-  <text x="28" y="45" class="small">Tube-side feed flows left to right. Shell-side reactor effluent flows right to left. Each feed/effluent shell is rated at 13.3639 MW.</text>
+  <text x="28" y="45" class="small">Design basis · Tube-side feed flows right and reactor effluent flows left. Each feed/effluent shell is rated at 13.3639 MW.</text>
 
   <g id="OPC_21"><polygon class="process" points="30,202 56,202 56,196 68,210 56,224 56,218 30,218 30,202" fill="#ffffff"/><text x="28" y="188" font-size="10" font-weight="700">OPC-21</text><text x="28" y="197" class="small">FEED FROM P-5101A/B</text></g>
   <path class="process" d="M68 210 H145" marker-end="url(#flow)"/><text x="76" y="232" class="lineLabel">8&quot;-P-5101-15A1</text>

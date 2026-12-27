@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { basisLabel, dailyMargin, money, operatingMonths as MONTHS, reading } from "../operatingHistory";
 import { twinApi } from "../api";
 import type {
   CutLineOptimizeResponse,
@@ -20,10 +21,6 @@ interface ExecutionLedgersViewProps {
   token: string | null;
   theme: "light" | "dark";
 }
-
-const MONTHS = [
-  "T-12", "T-11", "T-10", "T-9", "T-8", "T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "T-0",
-];
 
 function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
@@ -377,8 +374,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">PPC LP daily outage margin</span>
-              <strong className="wave-a-metric-val tabular-nums">{syncedOpt.lp_daily_outage_margin_usd == null
-                ? "Unavailable" : `${fmtUsd(syncedOpt.lp_daily_outage_margin_usd)}/day`}</strong>
+              <strong className="wave-a-metric-val tabular-nums">{dailyMargin(syncedOpt.lp_daily_outage_margin_usd)}</strong>
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Shadow-scope WOs</span>
@@ -422,7 +418,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                     {syncedOpt.schedule_available && syncedOpt.labor_rate_usd_per_hour != null ? <>
                       The schedule estimate uses an unvalidated {fmtUsd(syncedOpt.labor_rate_usd_per_hour)}/h across crafts.
                       Selected work costs {fmtUsd(syncedOpt.selected_total_direct_cost_usd)}.
-                      {syncedOpt.projected_lpo_usd != null && <> Modeled production exposure is {fmtUsd(syncedOpt.projected_lpo_usd)}.</>}
+                      {syncedOpt.projected_lpo_usd != null && <> Modeled production exposure is {money(syncedOpt.projected_lpo_usd)}.</>}
                     </> : syncedOpt.constraint_violations.join(" ")}
                   </p>
                 </>
@@ -672,7 +668,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
               <h3>Value evidence and inspection history</h3>
               <p className="wave-a-footnote">{syncedLedger.epm_governance_note}</p>
               {syncedLedger.margin_usd_per_day != null && (
-                <p>Modeled exposure is {fmtUsd(syncedLedger.margin_usd_per_day)} per outage day. The finish date impact is unknown.</p>
+                <p>Modeled exposure is {dailyMargin(syncedLedger.margin_usd_per_day)}. The finish date impact is unknown.</p>
               )}
               <div className="wave-a-table-wrap">
                 <table className="wave-a-table">
@@ -708,7 +704,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                   <li key={item.equipment_tag}>
                     <strong>{item.equipment_tag}</strong> ({item.equipment_class}, 2025 actual {item.prior_2025_actual_hours} h /{" "}
                     {fmtUsd(item.prior_2025_actual_cost_usd)}, IOW excursions:{" "}
-                    {item.iow_excursion_hours_as_of !== null ? `${item.iow_excursion_hours_as_of} h` : "missing"}, NII eligible:{" "}
+                    {reading(item.iow_excursion_hours_as_of, "h")} {basisLabel(item.value_basis)}, Candidate for NII review:{" "}
                     {item.nii_eligible_as_of ? "Yes" : "No"}): {item.rbws_recommendation}
                   </li>
                 ))}

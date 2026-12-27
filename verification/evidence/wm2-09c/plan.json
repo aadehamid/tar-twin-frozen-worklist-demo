@@ -2,42 +2,88 @@
  "format": "verification-plan/1",
  "properties": {
   "WM2-PROJ-03": {
-   "requirement": "The Twin compares its frozen Unit 5A with the one in a PPC world bundle. It opens a bundle only when the manifest has the pinned digest and every listed file is there with its exact bytes and no other file is. It refuses a forbidden word and data of the r25_holdout split without the evaluation flag. It gives PPC's expected answer to every shared case. It refuses a bundle whose Unit 5A or lost margin differs from the frozen copies, and never shows the rounded workshop value without the label SCENARIO_ASSUMPTION.",
+   "requirement": "Use one approved PPC World Model v2 issue for current Unit 5A history. Require the pinned manifest, consumer, version, full file integrity, permitted split, forbidden-token checks and publisher case outcomes in both delivery modes. Verify identities and monthly links. Intersect publisher scope with D23 permissions, observation, publication, receipts and cutoff. Keep estimates unknown across gaps. Label inherited assumptions. Use the exact issued LP value and keep the workshop SCENARIO_ASSUMPTION separate. Preserve the archived issues and network.",
    "criticality": "critical",
    "checks": {
     "reader-tests": {
      "method": "test",
      "required": true,
-     "tool": "Python unittest",
-     "version": "pytest 9.2.0, pypdf 7.4.2, fastapi 0.168.5, httpx 0.29.0",
+     "tool": "pytest",
+     "version": "pytest 9.2.0, Hypothesis 6.179.0, pypdf 7.4.2, FastAPI 0.168.5, httpx 0.29.0",
      "runtime": "CPython 3.12.13",
-     "configuration": "uv run --quiet --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with opentelemetry-api<1.46 --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python3 -m unittest discover -v -s tests -p test_world_bundle.py",
-     "scope": "31 test functions on bundles that the tests write themselves, with each kind of damage, and all 78 shared cases against PPC's expected answers.",
+     "configuration": "uv run --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with \"opentelemetry-api<1.46\" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python -m pytest -p no:cacheprovider -q tests/test_world_bundle.py tests/test_unit5a_history.py tests/test_unit5a_properties.py tests/test_ppc_unit5a_alignment.py",
+     "scope": "Open manufactured folders and authenticated loopback responses through the application. Check parity cases, source identity, roles, receipts, dates, gap handling, inspection, forecasts, plan economics and separation of workshop values.",
      "assumptions": [
-      "The bundles in the tests are made up and small.",
-      "PPC's coding agent wrote the expected answers of the shared cases. No person has checked them yet."
+      "The registers, static design and calendar come from the preserved synthetic issues. Operating points and grants are examples.",
+      "The publisher provides expected answers for the shared cases. Loopback cannot verify a hosted service or the released pin.",
+      "The archive manifests and scenario hashes identify their files. The full repository check verifies those files separately."
      ],
      "control_required": true,
      "inputs": {
       "implementation": [
-       "apps/twin/backend/twin/app.py",
-       "apps/twin/backend/twin/sync.py",
        "apps/twin/backend/twin/world_bundle.py",
        "apps/twin/backend/twin/world_bundle_consumer.py",
+       "apps/twin/backend/twin/unit5a_access.py",
+       "apps/twin/backend/twin/unit5a_history.py",
+       "apps/twin/backend/twin/app.py",
+       "apps/twin/backend/twin/telemetry_iow.py",
+       "apps/twin/backend/twin/observable.py",
+       "apps/twin/backend/twin/contracts.py",
+       "apps/twin/backend/twin/v2_bundle_verify.py",
+       "apps/twin/backend/twin/sync.py",
+       "apps/twin/backend/twin/clusters.py",
+       "apps/twin/backend/twin/asset_context.py",
+       "apps/twin/backend/twin/analyst_sources.py",
+       "apps/twin/backend/twin/analyst_network.py",
+       "apps/twin/backend/twin/analyst_query.py",
+       "apps/twin/backend/twin/analyst_briefs.py",
+       "apps/twin/backend/twin/discovery_risk.py",
+       "apps/twin/backend/twin/job_packs_erp.py",
+       "apps/twin/backend/twin/lifecycle_ledgers.py",
+       "apps/twin/backend/twin/isolation_engineering.py",
+       "apps/twin/backend/twin/graph_store.py",
+       "apps/twin/backend/twin/plant_loader.py",
+       "apps/twin/backend/twin/upstream_paths.py",
+       "apps/twin/backend/twin/matcher.py",
+       "jobs/generate_scenario.py",
+       "jobs/scenario/plant_spec.py",
+       "jobs/scenario/worklist.py",
+       "jobs/scenario/schemas.py",
        "scripts/open_world_bundle.py"
       ],
       "harness": [
        "tests/test_world_bundle.py",
+       "tests/test_unit5a_history.py",
+       "tests/test_unit5a_properties.py",
+       "tests/test_ppc_unit5a_alignment.py",
+       "tests/world_bundle_example.py",
        "scripts/world_bundle_controls.py"
       ],
-      "requirements": [
-       "data/upstream/world-bundle/README.md"
-      ],
       "configuration": [
+       "data/upstream/world-bundle/lock.json",
+       "data/upstream/world-bundle/parity_vectors.json",
+       "specs/shapes.ttl"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md",
+       "docs/decisions.md"
+      ],
+      "domain": [
+       "data/upstream/unit5a-network.json",
+       "data/upstream/unit5a-v1/bundle_manifest.json",
+       "data/upstream/unit5a-v2/bundle_manifest.json",
+       "data/upstream/unit5a-v2/people/unit5a-epg-roles.json",
+       "data/upstream/unit5a-v2/erp/unit5a-erpnext-projection.json",
+       "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json",
+       "data/upstream/unit5a-v2/ot/unit5a-iow-telemetry-t12-t0.json",
+       "data/upstream/unit5a-v1/plant/equipment-master.json"
+      ],
+      "generated": [
        "data/scenario/manifest.json",
        "data/scenario/scenario-config.json",
-       "data/upstream/world-bundle/lock.json",
-       "data/upstream/world-bundle/parity_vectors.json"
+       "data/scenario/work-requests.json",
+       "data/scenario/unstructured-manifest.json",
+       "data/scenario/documents/index.json"
       ]
      }
     },
@@ -45,68 +91,264 @@
      "method": "behavior",
      "required": true,
      "tool": "scripts/world_bundle_controls.py",
-     "version": "the committed revision of the script, with pytest 9.2.0, pypdf 7.4.2, fastapi 0.168.5, httpx 0.29.0",
+     "version": "pytest 9.2.0, Hypothesis 6.179.0, pypdf 7.4.2, FastAPI 0.168.5, httpx 0.29.0",
      "runtime": "CPython 3.12.13",
-     "configuration": "uv run --quiet --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with opentelemetry-api<1.46 --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python3 scripts/world_bundle_controls.py --logs <folder>",
-     "scope": "14 single changes, one at a time, in a copy of the files. The named test must fail by assertion with the expected words, and must pass again after the change is undone.",
+     "configuration": "uv run --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with \"opentelemetry-api<1.46\" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python scripts/world_bundle_controls.py --logs LOG_DIR",
+     "scope": "In disposable copies remove each listed guard in turn. Require the named assertion to fail with its expected diagnostic and then pass on restoration.",
      "assumptions": [
-      "Each control is one change. Combinations are not tried.",
-      "A control shows that its test notices that change. It does not show that the test notices every fault."
+      "Each run changes one condition. Combinations of faults remain outside this check."
      ],
      "control_required": false,
      "inputs": {
       "implementation": [
-       "apps/twin/backend/twin/app.py",
-       "apps/twin/backend/twin/sync.py",
        "apps/twin/backend/twin/world_bundle.py",
        "apps/twin/backend/twin/world_bundle_consumer.py",
+       "apps/twin/backend/twin/unit5a_access.py",
+       "apps/twin/backend/twin/unit5a_history.py",
+       "apps/twin/backend/twin/app.py",
+       "apps/twin/backend/twin/telemetry_iow.py",
+       "apps/twin/backend/twin/observable.py",
+       "apps/twin/backend/twin/contracts.py",
+       "apps/twin/backend/twin/v2_bundle_verify.py",
+       "apps/twin/backend/twin/sync.py",
+       "apps/twin/backend/twin/clusters.py",
+       "apps/twin/backend/twin/asset_context.py",
+       "apps/twin/backend/twin/analyst_sources.py",
+       "apps/twin/backend/twin/analyst_network.py",
+       "apps/twin/backend/twin/analyst_query.py",
+       "apps/twin/backend/twin/analyst_briefs.py",
+       "apps/twin/backend/twin/discovery_risk.py",
+       "apps/twin/backend/twin/job_packs_erp.py",
+       "apps/twin/backend/twin/lifecycle_ledgers.py",
+       "apps/twin/backend/twin/isolation_engineering.py",
+       "apps/twin/backend/twin/graph_store.py",
+       "apps/twin/backend/twin/plant_loader.py",
+       "apps/twin/backend/twin/upstream_paths.py",
+       "apps/twin/backend/twin/matcher.py",
+       "jobs/generate_scenario.py",
+       "jobs/scenario/plant_spec.py",
+       "jobs/scenario/worklist.py",
+       "jobs/scenario/schemas.py",
        "scripts/open_world_bundle.py"
       ],
       "harness": [
        "tests/test_world_bundle.py",
+       "tests/world_bundle_example.py",
        "scripts/world_bundle_controls.py"
       ],
-      "requirements": [
-       "data/upstream/world-bundle/README.md"
-      ],
       "configuration": [
+       "data/upstream/world-bundle/lock.json",
+       "data/upstream/world-bundle/parity_vectors.json",
+       "specs/shapes.ttl"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md",
+       "docs/decisions.md"
+      ],
+      "domain": [
+       "data/upstream/unit5a-network.json",
+       "data/upstream/unit5a-v1/bundle_manifest.json",
+       "data/upstream/unit5a-v2/bundle_manifest.json",
+       "data/upstream/unit5a-v2/people/unit5a-epg-roles.json",
+       "data/upstream/unit5a-v2/erp/unit5a-erpnext-projection.json",
+       "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json",
+       "data/upstream/unit5a-v2/ot/unit5a-iow-telemetry-t12-t0.json",
+       "data/upstream/unit5a-v1/plant/equipment-master.json"
+      ],
+      "generated": [
        "data/scenario/manifest.json",
        "data/scenario/scenario-config.json",
+       "data/scenario/work-requests.json",
+       "data/scenario/unstructured-manifest.json",
+       "data/scenario/documents/index.json"
+      ]
+     }
+    },
+    "history-contracts": {
+     "method": "symbolic",
+     "required": true,
+     "tool": "CrossHair",
+     "version": "crosshair-tool 0.0.118, z3-solver 5.5.0.0, httpx 0.29.0, pydantic 2.14.4",
+     "runtime": "CPython 3.12.13",
+     "configuration": "PYTHONPATH=\"$PWD/apps/twin/backend:$PWD/tests\" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 --with z3-solver==5.5.0.0 --with httpx --with pydantic python -m crosshair check --report_all --per_condition_timeout 10 scripts/crosshair_unit5a_history.py",
+     "scope": "Check the five contracts and bounds listed in docs/verification.md. Match every postcondition by identity. Test the mapped grant, receipt, zero hours, temperature link and workshop label guards separately in disposable copies.",
+     "assumptions": [
+      "Small Boolean and bounded integer templates exercise the production decisions. They exclude I/O and full histories. Missing confirmations are inconclusive."
+     ],
+     "control_required": true,
+     "inputs": {
+      "implementation": [
+       "apps/twin/backend/twin/world_bundle.py",
+       "apps/twin/backend/twin/world_bundle_consumer.py",
+       "apps/twin/backend/twin/unit5a_access.py",
+       "apps/twin/backend/twin/unit5a_history.py",
+       "apps/twin/backend/twin/observable.py",
+       "apps/twin/backend/twin/contracts.py",
+       "apps/twin/backend/twin/telemetry_iow.py",
+       "apps/twin/backend/twin/v2_bundle_verify.py"
+      ],
+      "harness": [
+       "tests/world_bundle_example.py",
+       "scripts/crosshair_unit5a_history.py"
+      ],
+      "configuration": [
+       "data/upstream/world-bundle/lock.json",
+       "data/upstream/world-bundle/parity_vectors.json"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md",
+       "docs/decisions.md",
+       "docs/verification.md"
+      ]
+     }
+    },
+    "panel-timing": {
+     "method": "model",
+     "required": false,
+     "tool": "Quint",
+     "version": "Quint 0.35.0, Apalache 0.62.4",
+     "runtime": "Node.js 22.23.2, OpenJDK 24.0.2",
+     "configuration": "quint verify specs/operating_history.qnt --invariant safe --max-steps 6",
+     "scope": "Check every trace up to six steps with two months, two sessions and one delayed request. Force acceptance of a stale reply in a disposable copy, observe a violation, restore and verify.",
+     "assumptions": [
+      "A session abstracts the exercise, user, role and scope revision. Only one session has access. Life arrives in the second month. No liveness or fairness claim. The browser and API require direct tests."
+     ],
+     "control_required": true,
+     "inputs": {
+      "implementation": [
+       "apps/twin/frontend/src/App.tsx",
+       "apps/twin/frontend/src/api.ts",
+       "apps/twin/frontend/src/decisionData.ts",
+       "apps/twin/frontend/src/operatingHistory.ts",
+       "apps/twin/frontend/src/types.ts",
+       "apps/twin/frontend/src/components/OperatingHistory.tsx",
+       "apps/twin/frontend/src/components/BaselineKpisView.tsx",
+       "apps/twin/frontend/src/components/TelemetryEngineeringView.tsx"
+      ],
+      "model": [
+       "specs/operating_history.qnt"
+      ],
+      "harness": [
+       "tests/e2e/test_twin_ui.py",
+       "tests/world_bundle_example.py"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md",
+       "docs/decisions.md",
+       "docs/verification.md"
+      ],
+      "configuration": [
+       "apps/twin/frontend/package.json",
+       "apps/twin/frontend/package-lock.json"
+      ]
+     }
+    },
+    "local-trial": {
+     "method": "test",
+     "required": false,
+     "tool": "scripts/open_world_bundle.py",
+     "version": "candidate revision",
+     "runtime": "CPython 3.12.13",
+     "configuration": "python scripts/open_world_bundle.py FOLDER --sha256 DIGEST --check-only",
+     "scope": "Check a private observable trial once with the publisher digest supplied separately. Retain only the verdict in the run log.",
+     "assumptions": [
+      "The external folder and digest stay on this machine. A trial grants no approval and cannot be reused for a different issue."
+     ],
+     "control_required": false,
+     "inputs": {
+      "implementation": [
+       "apps/twin/backend/twin/world_bundle.py",
+       "apps/twin/backend/twin/world_bundle_consumer.py",
+       "apps/twin/backend/twin/unit5a_access.py",
+       "apps/twin/backend/twin/unit5a_history.py"
+      ],
+      "harness": [
+       "scripts/open_world_bundle.py"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md",
+       "docs/decisions.md"
+      ],
+      "configuration": [
        "data/upstream/world-bundle/lock.json",
        "data/upstream/world-bundle/parity_vectors.json"
       ]
      }
     },
-    "trial-bundle": {
+    "released-issue": {
      "method": "test",
      "required": true,
-     "tool": "python3 scripts/open_world_bundle.py",
-     "version": "pytest 9.2.0, pypdf 7.4.2, fastapi 0.168.5, httpx 0.29.0",
+     "tool": "TAR Twin consumer",
+     "version": "candidate revision",
      "runtime": "CPython 3.12.13",
-     "configuration": "uv run --quiet --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with opentelemetry-api<1.46 --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python3 scripts/open_world_bundle.py <bundle> --sha256 <digest of its manifest>",
-     "scope": "One bundle that PPC built from its generated development and validation data. The command opens it with this reader and prints what it read.",
+     "configuration": "Check the accepted release in both pinned and authenticated modes against its independent publisher digest, shared cases and issued outage economics.",
+     "scope": "Use the exact release approved for this property. Compare all authorized observation dates in both modes and verify the published LP daily amount in cents.",
      "assumptions": [
-      "The bundle was built for this trial and lies on the author's machine. PPC has not released it, so nobody else can repeat this run.",
-      "The lockfile pins no bundle. A released bundle needs a run of its own."
+      "Requires the publisher release on main, approved lock, verified backup and authority for any nonlocal transfer. A local example or private trial cannot discharge this check."
      ],
      "control_required": false,
      "inputs": {
       "implementation": [
-       "apps/twin/backend/twin/app.py",
-       "apps/twin/backend/twin/sync.py",
        "apps/twin/backend/twin/world_bundle.py",
        "apps/twin/backend/twin/world_bundle_consumer.py",
+       "apps/twin/backend/twin/unit5a_access.py",
+       "apps/twin/backend/twin/unit5a_history.py",
+       "apps/twin/backend/twin/app.py",
+       "apps/twin/backend/twin/telemetry_iow.py",
+       "apps/twin/backend/twin/observable.py",
+       "apps/twin/backend/twin/contracts.py",
+       "apps/twin/backend/twin/v2_bundle_verify.py",
+       "apps/twin/backend/twin/sync.py",
+       "apps/twin/backend/twin/clusters.py",
+       "apps/twin/backend/twin/asset_context.py",
+       "apps/twin/backend/twin/analyst_sources.py",
+       "apps/twin/backend/twin/analyst_network.py",
+       "apps/twin/backend/twin/analyst_query.py",
+       "apps/twin/backend/twin/analyst_briefs.py",
+       "apps/twin/backend/twin/discovery_risk.py",
+       "apps/twin/backend/twin/job_packs_erp.py",
+       "apps/twin/backend/twin/lifecycle_ledgers.py",
+       "apps/twin/backend/twin/isolation_engineering.py",
+       "apps/twin/backend/twin/graph_store.py",
+       "apps/twin/backend/twin/plant_loader.py",
+       "apps/twin/backend/twin/upstream_paths.py",
+       "apps/twin/backend/twin/matcher.py",
+       "jobs/generate_scenario.py",
+       "jobs/scenario/plant_spec.py",
+       "jobs/scenario/worklist.py",
+       "jobs/scenario/schemas.py",
        "scripts/open_world_bundle.py"
       ],
-      "harness": [],
-      "requirements": [
-       "data/upstream/world-bundle/README.md"
+      "harness": [
+       "tests/test_world_bundle.py",
+       "scripts/open_world_bundle.py",
+       "tests/world_bundle_example.py"
       ],
       "configuration": [
+       "data/upstream/world-bundle/lock.json",
+       "data/upstream/world-bundle/parity_vectors.json",
+       "specs/shapes.ttl"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md",
+       "docs/decisions.md"
+      ],
+      "domain": [
+       "data/upstream/unit5a-network.json",
+       "data/upstream/unit5a-v1/bundle_manifest.json",
+       "data/upstream/unit5a-v2/bundle_manifest.json",
+       "data/upstream/unit5a-v2/people/unit5a-epg-roles.json",
+       "data/upstream/unit5a-v2/erp/unit5a-erpnext-projection.json",
+       "data/upstream/unit5a-v2/schedule/unit5a-p6-baseline.json",
+       "data/upstream/unit5a-v2/ot/unit5a-iow-telemetry-t12-t0.json",
+       "data/upstream/unit5a-v1/plant/equipment-master.json"
+      ],
+      "generated": [
        "data/scenario/manifest.json",
        "data/scenario/scenario-config.json",
-       "data/upstream/world-bundle/lock.json",
-       "data/upstream/world-bundle/parity_vectors.json"
+       "data/scenario/work-requests.json",
+       "data/scenario/unstructured-manifest.json",
+       "data/scenario/documents/index.json"
       ]
      }
     }

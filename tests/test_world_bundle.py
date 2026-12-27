@@ -1,8 +1,6 @@
 """Tests for the Unit 5A slice of a pinned PPC world bundle (property WM2-PROJ-03).
 
-There is one Unit 5A, each figure keeps its label, and a bundle that is not byte for byte the pinned
-one is never read, from a folder or from a live address. The bundle here is put together in this file
-from the frozen copies. The shared cases are PPC's own, copied without a change.
+Tests construct a small example independent of the archives. Shared cases come from PPC.
 """
 from __future__ import annotations
 
@@ -28,13 +26,13 @@ for place in (REPO_ROOT / "apps" / "twin" / "backend", REPO_ROOT / "scripts", RE
 import generate_scenario  # noqa: E402
 import open_world_bundle  # noqa: E402
 from twin import world_bundle, world_bundle_consumer as consumer  # noqa: E402
-from twin.world_bundle import ECONOMICS, FROZEN, SCHEDULE, UPSTREAM, WORKFORCE, open_live_unit5a, open_unit5a, workshop_value  # noqa: E402
+from twin.world_bundle import UPSTREAM, open_live_unit5a, open_unit5a, workshop_value  # noqa: E402
+from world_bundle_example import (  # noqa: E402
+    ECONOMICS, EQUIPMENT, ERP, LOCK, OT, OTHER, SCHEDULE, WORKFORCE, unit5a, write_bundle,
+)
 
 Refused = consumer.BundleRefused
-LOCK = UPSTREAM / "world-bundle"
 SCENARIO = REPO_ROOT / "data" / "scenario"
-EQUIPMENT = "projections/unit5a/equipment_master.json"
-OTHER = "projections/ice_ot_l0/not_read_here.json"
 TOKEN = "a-made-up-session"
 FROZEN_DIGESTS = {
     "unit5a-network.json": "aa78c2508db1545fe00763a0f69abe2e3cfee2bcbf0ae0126e993930b11fbd0f",
@@ -43,53 +41,24 @@ FROZEN_DIGESTS = {
 }
 
 
-def unit5a() -> dict[str, Any]:
-    """Return the files of a sound bundle. What the workshop runs on comes from the frozen copies."""
-    held = {name: json.loads((UPSTREAM / copy_).read_bytes()) for name, copy_ in FROZEN.items()}
-    people = json.loads((UPSTREAM / world_bundle.PEOPLE).read_bytes())
-    held[ECONOMICS] = {
-        "unit_id": "5A", "currency": "USD", "lost_margin_cents_per_day": 197_905_940, "planned_duration_days": 28,
-        "planned_lost_margin_cents": 28 * 197_905_940, "provenance_class": "DERIVED", "source": "The linear program of ADR-0079",
-    }
-    held[WORKFORCE] = {"view": "unit5a_tar", "read_only": True, "craft_daily_caps": people["craft_daily_caps"],
-                       "allowed_roles": [{"role": role, "person_ids": []} for role in people["allowed_roles"]]}
-    held[OTHER] = []
-    held[consumer.VECTORS] = json.loads((LOCK / "parity_vectors.json").read_bytes())
-    return held
-
-
-def write_bundle(folder: Path, files: dict[str, Any], **header: Any) -> str:
-    """Write a complete bundle the way the publisher does, and return the digest of its manifest."""
-    shutil.rmtree(folder, ignore_errors=True)
-    entries = []
-    for path, value in files.items():
-        data = json.dumps(value).encode()
-        (folder / path).parent.mkdir(parents=True, exist_ok=True)
-        (folder / path).write_bytes(data)
-        entries.append({"path": path, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-
-    def part(name: str) -> dict[str, Any]:
-        held = [path for path in files if name in path.split("/")]
-        return {"state": "INCLUDED", "files": held} if held else {"state": "NOT_ESTABLISHED", "reason": "The example has none."}
-
-    manifest = {
-        **dict.fromkeys(consumer.HEADER, "example"), "schema_version": consumer.MANIFEST_VERSION,
-        "observable_cutoff": "2028-04-01T07:45:21.981714Z", "splits": ["development"],
-        "slices": {name: part(name) for name in consumer.SLICES}, "files": entries, **header,
-    }
-    data = json.dumps(manifest).encode()
-    (folder / consumer.MANIFEST).write_bytes(data)
-    return hashlib.sha256(data).hexdigest()
-
-
 class Server:
     """A small PPC that serves one folder to a caller with the session, and notes what it was asked."""
 
     def __init__(self, folder: Path, moved: bool = False) -> None:
         asked = self.asked = []
+        clients = self.clients = set()
+        cookies = self.cookies = []
 
         class Handler(http.server.SimpleHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def end_headers(self):
+                self.send_header("Set-Cookie", "example=unexpected; Path=/")
+                super().end_headers()
+
             def send_head(self):
+                clients.add(self.client_address)
+                cookies.append(self.headers.get("Cookie"))
                 asked.append((self.command, self.path, self.headers.get("Authorization")))
                 if self.headers.get("Authorization") != f"Bearer {TOKEN}":
                     self.send_error(401)
@@ -97,6 +66,7 @@ class Server:
                 if moved and "/elsewhere/" not in self.path:
                     self.send_response(302)
                     self.send_header("Location", "/elsewhere" + self.path)
+                    self.send_header("Content-Length", "0")
                     self.end_headers()
                     return None
                 return super().send_head()
@@ -148,8 +118,8 @@ class BothWaysTest(BundleCase):
     def test_a_sound_bundle_is_the_same_both_ways(self) -> None:
         folder, live = self.both_ways(self.publish())
         self.assertEqual(folder, live)
-        self.assertEqual(folder.outage, (197_905_940, "DERIVED"))
-        self.assertEqual(set(folder.slices), {*FROZEN, ECONOMICS, WORKFORCE})
+        self.assertEqual(folder.outage, (123_456, "DERIVED"))
+        self.assertEqual(set(folder.slices), {EQUIPMENT, OT, ERP, SCHEDULE, ECONOMICS, WORKFORCE})
 
     def test_one_changed_byte_is_refused(self) -> None:
         for name in (ECONOMICS, OTHER, consumer.VECTORS):
@@ -194,6 +164,8 @@ class LiveTest(BundleCase):
             open_live_unit5a(server.address, TOKEN, digest)
         self.assertEqual({(verb, sign) for verb, _path, sign in server.asked}, {("GET", f"Bearer {TOKEN}")})
         self.assertEqual(len(server.asked), len(self.files) + 1)
+        self.assertEqual(len(server.clients), 1, "each GET opened another connection")
+        self.assertEqual(set(server.cookies), {None}, "the reader retained a cookie across files")
 
     def test_a_refused_session_is_not_a_bundle(self) -> None:
         digest = self.publish()
@@ -221,9 +193,9 @@ class LiveTest(BundleCase):
     def test_an_address_that_would_show_the_session_is_refused(self) -> None:
         for address, words in (("http://ppc.example/v2", "https"), ("ftp://127.0.0.1/v2", "https"), ("https://me:word@ppc.example/v2", "more than a place"), ("https://ppc.example/v2?a=1", "more than a place")):
             with self.subTest(address), self.assertRaisesRegex(Refused, words):
-                world_bundle.http_reader(address, TOKEN)
+                open_live_unit5a(address, TOKEN, "0" * 64)
         with self.assertRaisesRegex(Refused, "needs a PPC session"):
-            world_bundle.http_reader("https://ppc.example/v2", " ")
+            open_live_unit5a("https://ppc.example/v2", " ", "0" * 64)
 
     def test_an_address_where_nobody_answers_is_refused(self) -> None:
         with Server(self.folder.parent) as server:
@@ -237,26 +209,114 @@ class OneUnit5ATest(BundleCase):
         with self.assertRaisesRegex(Refused, words):
             open_unit5a(self.folder, self.publish())
 
-    def test_a_second_unit_5a_is_refused(self) -> None:
-        for name in FROZEN:
-            self.files = unit5a()
-            self.files[name]["a_later_change"] = True
-            with self.subTest(name):
-                self.refuse(f"{name} differs from the frozen")
+    def test_publisher_scope_can_remove_access(self) -> None:
+        digest = self.publish(principal_scope={"ot_history": ["Test engineer"]})
+        world = open_unit5a(self.folder, digest)
+        self.assertFalse(world.roles, "another resource granted a TAR role")
 
-    def test_other_people_are_refused(self) -> None:
-        changes = (("craft_daily_caps", {"welder": 41}, "other trade limits"), ("allowed_roles", [{"role": "Planner"}], "other roles"), ("read_only", False, "read only"))
-        for key, value, words in changes:
+    def test_earlier_bundle_cutoff_wins(self) -> None:
+        from twin.telemetry_iow import OtHistorianClient
+
+        digest = self.publish(observable_cutoff="2028-03-31T23:59:59.999999Z")
+        world = open_unit5a(self.folder, digest)
+        ot = OtHistorianClient(data_dir=REPO_ROOT / "data", world=world, world_mode="pinned")
+        self.assertIsNotNone(ot.process_basis("T-1")["catalyst_aging"]["remaining_run_hours"])
+        age = ot.process_basis("T-0")["catalyst_aging"]
+        self.assertIsNone(age["current_wabt_c"], "reading after the export cutoff")
+        self.assertIsNone(age["remaining_run_hours"])
+
+    def test_the_reader_needs_no_frozen_copy(self) -> None:
+        empty = self.folder.parent / "no-archives"
+        world = open_unit5a(self.folder, self.publish(), upstream=empty)
+        self.assertEqual(world.slices[OT]["asset_streams"][0]["points"][0]["value"], 301.25)
+        self.assertEqual(world.slices[WORKFORCE]["craft_daily_caps"], {"welder": 4})
+
+    def test_another_unit_is_refused(self) -> None:
+        for name in (OT, ERP, SCHEDULE, EQUIPMENT, ECONOMICS):
+            self.files = unit5a()
+            self.files[name]["unit_id"] = "5B"
+            with self.subTest(name):
+                self.refuse("Unit 5A")
+
+    def test_workforce_requires_a_read_only_unambiguous_mapping(self) -> None:
+        for key, value in (("craft_daily_caps", {"welder": True}), ("allowed_roles", [{"role": "Planner"}]),
+                           ("allowed_roles", self.files[WORKFORCE]["allowed_roles"] * 2), ("read_only", False)):
             self.files = unit5a()
             self.files[WORKFORCE][key] = value
             with self.subTest(key):
-                self.refuse(words)
+                self.refuse("workforce")
+
+    def test_invalid_catalyst_link_is_refused(self) -> None:
+        for key, value in (("temperature_stream_id", "missing"), ("temperature_stream_id", "IOW-5A-R5101-WABT"),
+                           ("unit_id", "4A"), ("event_id", "TAR-5A-2025"), ("controlling_equipment_tag", "R-5101"),
+                           ("provenance_class", "DERIVED"), ("published_at_utc", "invalid")):
+            self.files = unit5a()
+            self.files[OT]["catalyst"][key] = value
+            with self.subTest(key, value=value):
+                self.refuse("catalyst")
+
+    def test_invalid_estimate_is_refused(self) -> None:
+        for key, value in (("remaining_run_hours", -1), ("remaining_run_hours", True), ("elapsed_run_hours", -5),
+                           ("month_label", "T-3"), ("timestamp_utc", "2028-04-02T00:00:00Z"),
+                           ("published_at_utc", "2028-04-01T00:00:00")):
+            self.files = unit5a()
+            self.files[OT]["catalyst"]["points"][-1][key] = value
+            with self.subTest(key):
+                self.refuse("catalyst")
+        self.files = unit5a()
+        self.files[OT]["catalyst"]["points"] *= 2
+        self.refuse("catalyst")
+
+    def test_ambiguous_or_inconsistent_readings_are_refused(self) -> None:
+        for key, value in (("equipment_tag", "R-5101"), ("instrument_tag", "TT-5221"), ("unit", "ppmw"),
+                           ("opc_ua_tag", "REFA.DHT.TT_5221.PV"), ("stream_id", "IOW-5A-R5101-WABT"),
+                           ("value_basis", "OBSERVED"), ("allowed_roles", "Planner")):
+            self.files = unit5a()
+            self.files[OT]["asset_streams"][0][key] = value
+            with self.subTest(key):
+                self.refuse("stream")
+        for key, value in (("value", True), ("value", 9999), ("published_at_utc", "bad"),
+                           ("month_label", "T-13"), ("monthly_excursion_hours", -1)):
+            self.files = unit5a()
+            self.files[OT]["asset_streams"][0]["points"][-1][key] = value
+            with self.subTest(key):
+                self.refuse("stream")
+        self.files = unit5a()
+        self.files[OT]["asset_streams"] *= 2
+        self.refuse("stream")
+
+    def test_stream_evidence_has_the_right_basis_status_and_reason(self) -> None:
+        for index, basis in ((0, "DERIVED_FROM_WORLD_MODEL"), (1, "WORLD_MODEL"), (2, "DERIVED_FROM_WORLD_MODEL")):
+            self.files = unit5a()
+            self.files[OT]["asset_streams"][index]["value_basis"] = basis
+            with self.subTest(index=index):
+                self.refuse("stream basis")
+        for key, value in (("iow_status", "unknown"), ("iow_status", True), ("not_established_reason", [1]),
+                           ("monthly_excursion_hours", 10**500)):
+            self.files = unit5a()
+            self.files[OT]["asset_streams"][0]["points"][-1][key] = value
+            with self.subTest(key=key):
+                self.refuse("stream")
+
+    def test_wrong_event_or_inconsistent_planned_window_is_refused(self) -> None:
+        self.files[ECONOMICS]["event_id"] = "TAR-5A-2025"
+        self.refuse("turnaround")
+        self.files = unit5a()
+        self.files[SCHEDULE].update(total_shifts=5, shift_hours=12)
+        self.refuse("planned")
+        self.files = unit5a()
+        self.files[WORKFORCE]["view"] = "other-plant"
+        self.refuse("workforce")
+
+    def test_no_estimate_is_a_valid_gap(self) -> None:
+        del self.files[OT]["catalyst"]
+        self.assertNotIn("catalyst", open_unit5a(self.folder, self.publish()).slices[OT])
 
     def test_an_economics_file_that_disagrees_is_refused(self) -> None:
-        rounded = {"lost_margin_cents_per_day": 200_000_000, "planned_lost_margin_cents": 28 * 200_000_000}
+        rounded = {"lost_margin_cents_per_day": 200_000_000, "planned_lost_margin_cents": 10 * 200_000_000}
         changes = (
             (rounded, "disagree about the lost margin"), ({"provenance_class": "SCENARIO_ASSUMPTION"}, "is a DERIVED figure"), ({"currency": "EUR"}, "in USD"),
-            ({"planned_lost_margin_cents": 1}, "times the planned days"), ({"lost_margin_cents_per_day": 1_979_059.40}, "no whole cents"),
+            ({"planned_lost_margin_cents": 1}, "times the planned days"), ({"lost_margin_cents_per_day": 1234.56}, "no whole cents"),
         )
         for change, words in changes:
             self.files = unit5a()
@@ -290,8 +350,7 @@ class LabelTest(unittest.TestCase):
         names = {"scenario-config", "plot-plan", "isolation-envelopes", "work-requests", "answer-key", "clusters-and-duplicates", "late-scope",
                  "fixtures/seeded", "fixtures/partial", "fixtures/blank"}
         self.assertEqual(set(manifest["files"]), {f"{name}.json" for name in names})
-        basis = json.loads((UPSTREAM / world_bundle.PROCESS_BASIS).read_bytes())
-        self.assertEqual(self.scenario()["ppc_lp_lpo_usd_per_day"], basis["lpo_economics"]["ppc_lp_lpo_usd_per_day"])
+        self.assertNotIn("ppc_lp_lpo_usd_per_day", self.scenario())
         code = "".join(path.read_text(encoding="utf-8") for path in (REPO_ROOT / "jobs" / "scenario").glob("*.py"))
         for figure in ("1979059", "1_979_059", "2_386_300"):
             self.assertNotIn(figure, code)
@@ -310,7 +369,7 @@ class LockTest(BundleCase):
             world_bundle.pinned_digest(self.lock(expected_manifest_sha256=None))
 
     def test_the_pinned_digest_counts(self) -> None:
-        self.assertEqual(world_bundle.pinned_digest(self.lock(expected_manifest_sha256="a" * 64)), "a" * 64)
+        self.assertEqual(world_bundle.pinned_digest(self.lock(expected_manifest_sha256="a" * 64, bundle_version="example")), "a" * 64)
 
     def test_a_copy_of_the_reader_that_was_edited_is_refused(self) -> None:
         with self.assertRaisesRegex(Refused, "not the copy"):
@@ -333,18 +392,71 @@ class StartTest(BundleCase):
         if not upstream.exists():
             shutil.copytree(UPSTREAM, upstream)
         lock = json.loads((LOCK / "lock.json").read_bytes())
-        (upstream / "world-bundle" / "lock.json").write_text(json.dumps({**lock, "expected_manifest_sha256": digest}))
+        (upstream / "world-bundle" / "lock.json").write_text(json.dumps({**lock, "expected_manifest_sha256": digest, "bundle_version": "example"}))
         return world_bundle.from_environment(settings, upstream=upstream)
 
     def test_each_setting_gives_its_way(self) -> None:
         digest = self.publish()
-        self.assertEqual(self.settings(digest), ("frozen", None))
+        self.assertEqual(self.settings(digest), ("not_established", None))
         mode, folder = self.settings(digest, WORLD_BUNDLE_DIR=str(self.folder))
-        self.assertEqual((mode, folder.outage.cents_per_day), ("pinned", 197_905_940))
+        self.assertEqual((mode, folder.outage.cents_per_day), ("pinned", 123_456))
         with Server(self.folder) as server:
             self.assertEqual(self.settings(digest, WORLD_BUNDLE_URL=server.address, PPC_SESSION_TOKEN=TOKEN), ("live", folder))
         with self.assertRaisesRegex(Refused, "not both"):
             self.settings(digest, WORLD_BUNDLE_DIR="a", WORLD_BUNDLE_URL="b")
+
+    def test_live_start_does_not_authenticate_a_visitor_with_the_service_token(self) -> None:
+        from fastapi.testclient import TestClient
+        from twin import app
+        from unittest import mock
+
+        class Identity:
+            def verify_user_token(self, token):
+                if token == "example-visitor":
+                    return dict(id="usr-planner", memberships=[dict(role="planner", exercise_id="EX-DEMO")])
+
+        digest = self.publish()
+        self.settings(digest, WORLD_BUNDLE_DIR=str(self.folder))
+        start = functools.partial(world_bundle.from_environment, upstream=self.folder.parent / "upstream")
+        with Server(self.folder) as server, mock.patch.object(app, "from_environment", start), mock.patch.dict(
+            "os.environ", dict(WORLD_BUNDLE_URL=server.address, PPC_SESSION_TOKEN=TOKEN, PPC_ROLE="Planner",
+                               DEMO_OPEN_ACCESS="true", WORLD_BUNDLE_DIR="", PPC_OBSERVABLE_API_URL="")
+        ):
+            application = app.create_app(impactweb_client=Identity(), auth_mode="local", jwt_secret="")
+        with TestClient(application) as client:
+            self.assertFalse(client.get("/api/v1/auth/mode").json()["demo_open_access"])
+            for route in ("value", "process-basis", "telemetry/iow", "kpis", "debrief", "plant/snapshot",
+                          "change-requests/prefill?tag=R-5102", "plant/equipment/R-5102/context"):
+                with self.subTest(route=route):
+                    self.assertEqual(client.get("/api/v1/" + route).status_code, 401)
+            url = "/api/v1/process-basis?as_of_month=T-7"
+            self.assertEqual(client.get(url, headers={"Authorization": f"Bearer {TOKEN}"}).status_code, 401)
+            answer = client.get(url, headers={"Authorization": "Bearer example-visitor"})
+            self.assertEqual(answer.status_code, 200)
+            self.assertEqual(answer.json()["mode"], "live")
+            self.assertEqual(answer.json()["catalyst_aging"]["current_wabt_c"], 306.25)
+            self.assertEqual(answer.json()["catalyst_aging"]["remaining_run_hours"], 600)
+
+            # The same exercise membership must gate the chart and its engineering assessment.
+            for exercise, status in (("EX-DEMO", 200), ("EX-OTHER", 403)):
+                opts = dict(headers={"Authorization": "Bearer example-visitor"}, params={"exercise_id": exercise})
+                with self.subTest(exercise=exercise):
+                    self.assertEqual(client.get("/api/v1/telemetry/iow", **opts).status_code, status)
+                    response = client.post("/api/v1/engineering/assess", json={"equipment_tag": "R-5102"}, **opts)
+                    # The small fixture has no repair register. Only members reach that check.
+                    if status == 200:
+                        self.assertEqual(response.status_code, 503)
+                        self.assertIn("Repair register unavailable", response.json()["detail"])
+                    else:
+                        self.assertEqual(response.status_code, status)
+
+    def test_start_refuses_a_second_source_or_different_version(self) -> None:
+        digest = self.publish(bundle_version="second")
+        with self.assertRaisesRegex(Refused, "version disagrees"):
+            self.settings(digest, WORLD_BUNDLE_DIR=str(self.folder))
+        for key in ("WORLD_BUNDLE_DIR", "WORLD_BUNDLE_URL"):
+            with self.subTest(key=key), self.assertRaisesRegex(Refused, "single PPC source"):
+                self.settings(digest, **{key: str(self.folder), "PPC_OBSERVABLE_API_URL": "https://example.invalid"})
 
     def test_a_bundle_that_is_not_pinned_stops_the_start(self) -> None:
         self.publish()
@@ -359,7 +471,7 @@ class StartTest(BundleCase):
         with mock.patch.dict("os.environ", {"WORLD_BUNDLE_DIR": str(self.folder)}), self.assertRaises(Refused):
             create_app()
         client = TestClient(create_app())
-        self.assertEqual(client.get("/api/v1/world-bundle").json(), {"mode": "frozen", "bundle_version": None, "world_version": None})
+        self.assertEqual(client.get("/api/v1/world-bundle").json(), {"mode": "not_established", "bundle_version": None, "world_version": None})
         self.assertEqual(client.get("/api/v1/scenario/config").json()["workshop_default_lpo_provenance"], "SCENARIO_ASSUMPTION")
 
 
@@ -374,8 +486,14 @@ class CommandTest(BundleCase):
         code, out, _err = self.run_command("--sha256", self.publish())
         shown = json.loads(out)
         self.assertEqual(code, 0)
-        self.assertEqual(shown["outage_cents_per_day"], {"cents_per_day": 197_905_940, "provenance": "DERIVED"})
+        self.assertEqual(shown["outage_cents_per_day"], {"cents_per_day": 123_456, "provenance": "DERIVED"})
         self.assertEqual(shown["workshop_cents_per_day"], {"cents_per_day": 200_000_000, "provenance": "SCENARIO_ASSUMPTION"})
+
+    def test_a_private_check_prints_no_values_or_versions(self) -> None:
+        code, out, err = self.run_command("--sha256", self.publish(), "--check-only")
+        self.assertEqual((code, out.strip(), err), (0, "Unit 5A bundle verified.", ""))
+        code, out, err = self.run_command("--sha256", "0" * 64, "--check-only")
+        self.assertEqual((code, out, err.strip()), (1, "", "Unit 5A bundle refused."))
 
     def test_the_command_refuses_without_a_traceback(self) -> None:
         self.publish()

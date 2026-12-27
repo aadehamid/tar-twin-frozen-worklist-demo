@@ -26,7 +26,7 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _start_servers(tmp_path: Path):
+def _start_servers(tmp_path: Path, *, with_history: bool = False):
     import uvicorn
 
     for d in (str(IW_BACKEND_DIR), str(TWIN_BACKEND_DIR)):
@@ -47,6 +47,12 @@ def _start_servers(tmp_path: Path):
         twin_sync_token="e2e-sync-tok",
         twin_raise_token="e2e-raise-tok",
     )
+    if with_history:
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+        from world_bundle_example import planning_app
+
+        from functools import partial
+        create_twin_app = partial(planning_app, role=os.environ.get("PPC_ROLE", "Planner"))
     twin_app = create_twin_app(
         scenario_dir=REPO_ROOT / "data" / "scenario",
         shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
@@ -77,6 +83,8 @@ def _start_servers(tmp_path: Path):
 
 
 def _launch_chromium(p):
+    if executable := os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"):
+        return p.chromium.launch(headless=True, executable_path=executable)
     try:
         return p.chromium.launch(headless=True)
     except Exception:
@@ -99,7 +107,7 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
     screenshot_dir = Path(screenshot_dir_env) if screenshot_dir_env else tmp_path / "shots"
     screenshot_dir.mkdir(parents=True, exist_ok=True)
 
-    servers, threads, _iw_url, twin_url = _start_servers(tmp_path)
+    servers, threads, _iw_url, twin_url = _start_servers(tmp_path, with_history=True)
     console_errors: list[str] = []
     page_errors: list[str] = []
 
@@ -108,7 +116,7 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             browser = _launch_chromium(p)
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
-            page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+            page.on("console", lambda msg: console_errors.append(f"{msg.location.get('url')} {msg.text}") if msg.type == "error" else None)
             page.on("pageerror", lambda err: page_errors.append(str(err)))
 
             # 1. Open directly into live Plot Plan workspace (no marketing hero!)
@@ -136,9 +144,9 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             explore_input = page.get_by_label("Explore Unit 5A in plain English")
             explore_input.fill("What shares isolation envelope ENV-510-02 with E-5101B?")
             page.get_by_role("button", name="Explore", exact=True).click()
-            page.locator(".explore-cypher").wait_for(timeout=10_000)
+            page.locator(".explore-cypher, .explore-drawer-slot [role=alert]").first.wait_for(timeout=10_000)
+            assert page.locator(".explore-cypher").is_visible(), page.locator(".explore-drawer-slot").inner_text()
             assert page.get_by_text("ENV-510-02", exact=False).first.is_visible()
-            assert page.locator(".explore-cypher").is_visible()
             page.screenshot(path=str(screenshot_dir / "twin-explore-active.png"))
 
             # Click follow-up pivot to open P&ID sheet 510-PID-002
@@ -235,7 +243,7 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
 
             page.get_by_role("tab", name="Baseline & KPIs").click()
             page.get_by_text("Cold Eyes readiness", exact=False).first.wait_for(timeout=10_000)
-            page.get_by_text("1,979,059", exact=False).first.wait_for(timeout=10_000)
+            page.get_by_text("1,979,059.40", exact=False).first.wait_for(timeout=10_000)
             page.screenshot(path=str(screenshot_dir / "twin-kpis-full.png"), full_page=True)
 
             assert page.get_by_text("Awaiting baseline", exact=True).count() == 2
@@ -257,7 +265,7 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
             # 8. Mobile viewport check (390x844, zero horizontal overflow)
             mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
             m_page = mobile_ctx.new_page()
-            m_page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+            m_page.on("console", lambda msg: console_errors.append(f"{msg.location.get('url')} {msg.text}") if msg.type == "error" else None)
             m_page.on("pageerror", lambda err: page_errors.append(str(err)))
             m_page.goto(twin_url, wait_until="networkidle")
             m_page.get_by_role("heading", name="Unit 5A plot plan").wait_for(timeout=12_000)
@@ -291,7 +299,7 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
     screenshot_dir = Path(screenshot_dir_env) if screenshot_dir_env else tmp_path / "shots"
     screenshot_dir.mkdir(parents=True, exist_ok=True)
 
-    servers, threads, iw_url, twin_url = _start_servers(tmp_path)
+    servers, threads, iw_url, twin_url = _start_servers(tmp_path, with_history=True)
     console_errors: list[str] = []
     page_errors: list[str] = []
 
@@ -342,7 +350,7 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
             browser = _launch_chromium(p)
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
-            page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+            page.on("console", lambda msg: console_errors.append(f"{msg.location.get('url')} {msg.text}") if msg.type == "error" else None)
             page.on("pageerror", lambda err: page_errors.append(str(err)))
 
             page.goto(twin_url, wait_until="networkidle")
@@ -432,7 +440,7 @@ def test_hidden_repair_register_has_no_count(tmp_path, monkeypatch):
 
     monkeypatch.setenv("PPC_ROLE", "TAR Manager")
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
-    servers, threads, _, twin_url = _start_servers(tmp_path)
+    servers, threads, _, twin_url = _start_servers(tmp_path, with_history=True)
     try:
         with sync_playwright() as p:
             browser = _launch_chromium(p)
@@ -457,7 +465,7 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
     from urllib.parse import parse_qs, urlsplit
 
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
-    servers, threads, _, twin = _start_servers(tmp_path)
+    servers, threads, _, twin = _start_servers(tmp_path, with_history=True)
     errors = []
     try:
         with sync_playwright() as pw:
@@ -516,12 +524,14 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(panel).to_contain_text("No finance approval")
             expect(panel).to_contain_text("No comparable actuals")
             panel.get_by_text("Why this outage?", exact=True).click()
-            expect(panel.get_by_role("link", name="Readiness brief, page 1")).to_be_visible()
-            expect(panel).to_contain_text("372.44 C")
+            for name in ("Readiness brief", "Catalyst memo"):
+                expect(panel.get_by_role("link", name=name)).to_have_count(0)
+                expect(panel).to_contain_text(f"{name}, page 1 · Archive in Documents")
+            expect(panel).to_contain_text("Use World Model v2 for operating history")
+            expect(panel).not_to_contain_text("372.44 C")
             expect(panel).not_to_contain_text("Refinery leadership used")
-            expect(panel.get_by_role("link", name="Catalyst memo, page 1")).to_be_visible()
             expect(panel).to_contain_text("unvalidated")
-            expect(panel).to_contain_text("1,979,059")
+            expect(panel.get_by_role("button", name="Inspect R-5102", exact=False)).to_be_visible()
             panel.get_by_text("Shared setups", exact=False).first.click()
             expect(panel).to_contain_text("1,270 h")
             expect(panel).to_contain_text("1,260 h")
@@ -610,10 +620,11 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             page.goto(twin + "/?month=T-9", wait_until="networkidle")
             premise = panel.locator("details").filter(has_text="Why this outage?").last
             premise.locator("summary").click()
-            expect(premise.get_by_role("link", name="Readiness brief, page 1")).to_be_visible()
-            expect(premise).to_contain_text("1,979,059")
+            expect(premise).to_contain_text("Readiness brief, page 1 · Archive in Documents")
+            expect(premise.get_by_role("link", name="Readiness brief")).to_have_count(0)
+            expect(premise).not_to_contain_text("372.44 C")
             expect(premise).to_contain_text("unvalidated", timeout=1000)
-            expect(premise.get_by_role("link", name="Catalyst memo, page 1")).to_have_count(0)
+            expect(premise).not_to_contain_text("Catalyst memo")
             assert not errors
             browser.close()
     finally:
@@ -628,7 +639,7 @@ def test_phone_and_keyboard_review(tmp_path, monkeypatch):
     from playwright.sync_api import expect, sync_playwright
 
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
-    servers, threads, _, twin = _start_servers(tmp_path)
+    servers, threads, _, twin = _start_servers(tmp_path, with_history=True)
     try:
         with sync_playwright() as pw:
             browser = _launch_chromium(pw)
@@ -672,7 +683,7 @@ def test_job_pack_drafts_follow_the_revision_and_equipment(tmp_path, monkeypatch
     from urllib.parse import urlsplit
 
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
-    servers, threads, _, twin = _start_servers(tmp_path)
+    servers, threads, _, twin = _start_servers(tmp_path, with_history=True)
     try:
         with sync_playwright() as pw:
             browser = _launch_chromium(pw)
@@ -750,7 +761,7 @@ def test_deferred_work_on_the_map_retains_its_obligation(tmp_path, monkeypatch):
     from playwright.sync_api import expect, sync_playwright
 
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
-    servers, threads, iw, twin = _start_servers(tmp_path)
+    servers, threads, iw, twin = _start_servers(tmp_path, with_history=True)
     try:
         with httpx.Client(base_url=iw, timeout=30) as source:
             token = source.post("/api/v1/auth/login", json={
@@ -813,3 +824,92 @@ def test_deferred_work_on_the_map_retains_its_obligation(tmp_path, monkeypatch):
             s.should_exit = True
         for th in threads:
             th.join(timeout=5)
+
+
+@pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
+@pytest.mark.parametrize("with_history", [True, False])
+def test_unit5a_operating_panel(tmp_path, monkeypatch, with_history):
+    from playwright.sync_api import expect, sync_playwright
+
+    for key in ("WORLD_BUNDLE_DIR", "WORLD_BUNDLE_URL", "PPC_OBSERVABLE_API_URL"):
+        monkeypatch.delenv(key, raising=False)
+    servers, threads, _, url = _start_servers(tmp_path, with_history=with_history)
+    errors = []
+    shots = Path(os.environ.get("SCREENSHOT_DIR", tmp_path))
+    shots.mkdir(parents=True, exist_ok=True)
+    try:
+        with sync_playwright() as playwright:
+            browser = _launch_chromium(playwright)
+            page = browser.new_page(viewport={"width": 1380, "height": 920})
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.goto(url + "/?view=kpis&month=T-7", wait_until="networkidle")
+            panel = page.get_by_role("region", name="Unit 5A operating history")
+            expect(panel).to_be_visible()
+            if with_history:
+                for text in ("World Model v2", "2027-09-01", "306.25 °C", "299.25 °C", "6.25 ppmw", "600 h"):
+                    expect(panel).to_contain_text(text)
+                expect(panel).not_to_contain_text("313.25")
+            else:
+                expect(panel).to_contain_text("Not established")
+                expect(panel).not_to_contain_text("°C")
+            screening = page.locator("section").filter(has=page.get_by_role("heading", name="API 580/581 RBSR", exact=False)).last
+            if with_history:
+                expect(screening).to_contain_text("D-5105")
+                expect(screening).to_contain_text("Inherited assumption")
+            else:
+                expect(screening).to_contain_text("Not established")
+            page.screenshot(path=str(shots / f"unit5a-panel-{with_history}.png"))
+            if with_history:
+                # Delay a real response across another month change. Never render the
+                # previous message while loading, or accept a superseded report.
+                delayed = []
+                page.route("**/api/v1/value?*T-5*", lambda route: delayed.append(route), times=1)
+                with page.expect_request("**/api/v1/value?*T-5*"):
+                    page.get_by_label("Operating month").select_option("T-5")
+                expect(panel.get_by_role("status")).to_contain_text("T-5")
+                expect(panel).not_to_contain_text("600 h")
+                assert len(delayed) == 1
+                previous = delayed[0].fetch()
+                assert previous.ok and previous.json()["as_of_month"] == "T-5"
+            page.get_by_label("Operating month").select_option("T-0")
+            if with_history:
+                expect(panel).to_contain_text("313.25 °C")
+                delayed[0].fulfill(response=previous)
+                page.wait_for_load_state("networkidle")
+                expect(panel).to_contain_text("180 h")
+                main = panel.locator("dl > div").filter(has_text="Main reactor WABT")
+                expect(main).to_contain_text("313.25 °C")
+                expect(main).not_to_contain_text("306.25 °C")
+                expect(panel.locator("dl > div").filter(has_text="Guard reactor WABT")).to_contain_text("306.25 °C")
+                from world_bundle_example import planning_files, SCHEDULE
+
+                plan = planning_files()[SCHEDULE]["economics"]
+                margin = page.get_by_text("Planned outage exposure", exact=True).locator("+ dd")
+                expect(margin).to_contain_text(f"{plan['planned_duration_days']} planned days")
+                expect(margin).to_contain_text(f"${plan['planned_total_lpo_usd']:,.2f}")
+                expect(margin).to_contain_text("Actual duration is not established")
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert panel.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            panel.screenshot(path=str(shots / f"unit5a-panel-phone-{with_history}.png"))
+            page.set_viewport_size({"width": 1380, "height": 920})
+            with page.expect_request("**/api/v1/engineering/assess*") as assessment, \
+                    page.expect_request("**/api/v1/telemetry/iow*") as telemetry:
+                panel.get_by_role("button", name="View operating trends").click()
+            for request in (assessment, telemetry):
+                assert "exercise_id=EX-DEMO" in request.value.url
+            expect(page.get_by_label("Cutoff month")).to_have_value("T-0")
+            if with_history:
+                expect(page.get_by_label("Monitored asset")).to_have_value("R-5102")
+                expect(page.get_by_text("Inherited assumption", exact=False).first).to_be_visible()
+                expect(page.get_by_text("Operating limits are inherited assumptions.", exact=False)).to_be_visible()
+                expect(page.get_by_text("Time above the standard limit", exact=False)).to_be_visible()
+                expect(page.get_by_text("Hours on different instruments can overlap.", exact=False)).to_be_visible()
+            else:
+                expect(page.get_by_text("Not established", exact=False).first).to_be_visible()
+            assert not errors
+            browser.close()
+    finally:
+        for server in servers:
+            server.should_exit = True
+        for thread in threads:
+            thread.join(timeout=5)

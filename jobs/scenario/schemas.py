@@ -41,7 +41,6 @@ class ScenarioConfig(BaseModel):
     ot_h2_tag: str
     planned_duration_days: int = Field(gt=0)
     budget_target_usd: int = Field(gt=0)
-    ppc_lp_lpo_usd_per_day: int = Field(gt=0)
     workshop_default_lpo_usd_per_day: int = Field(gt=0)
     workshop_default_lpo_provenance: Literal["SCENARIO_ASSUMPTION"]
     ap_networks_benchmarks: ApNetworksBenchmarks

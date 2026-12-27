@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/twin/backend"))
-from twin.app import create_app
+from world_bundle_example import planning_app
 
 PATH = "/api/v1/cut-line/compare"
 BAY = [f"WR-5A-{i:04}" for i in (22, 25, 31, 32, 171)]
@@ -22,7 +22,7 @@ def client():
         settings.setenv("DEMO_OPEN_ACCESS", "true")
         for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE"):
             settings.delenv(name, raising=False)
-        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app = planning_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
         with TestClient(app) as http:
             yield http
@@ -168,6 +168,8 @@ def test_no_invented_savings_claims_or_duration_credit(client):
         assert claim["approved_usd"] is None and claim["realized_usd"] is None
         assert claim["source_id"] and claim["basis_description"]
     assert ledger["margin_usd_per_day"] == 1979059.4
+    lp, = (c for c in ledger["value_claims"] if c["valuation_basis"] == "synthetic_lp_outage_margin")
+    assert lp["source_id"] == "World Model v2 · example · projections/unit5a/outage_economics.json"
     assert ledger["value_claims"]
     cases = compare(client)["cases"]
     for case, delta in (("hold", 1187600), ("refill", -5700), ("protect", 718900)):
