@@ -100,8 +100,11 @@ def _mark_archive(doc: dict[str, Any]) -> dict[str, Any]:
     note = ("This document belongs to the Unit 5A archive. Use World Model v2 for operating history, "
             "and the daily outage margin.")
     title = str(doc.get("title", doc["id"])).removeprefix("Archive · ")
+    # The seal change summary contains only historical scope, hours and cost.
+    # Its email body includes retired operating assumptions and stays download-only.
+    summary = f"{note} {doc['summary']}" if doc["id"] == "DOC-EML-02" and doc.get("summary") else note
     return {**doc, "archive_only": True, "title": "Archive · " + title, "category": "Unit 5A archive",
-            "summary": note, "preview_text": note}
+            "summary": summary, "preview_text": note}
 
 
 def load_supporting_documents_index(scenario_dir: Path) -> list[dict[str, Any]]:

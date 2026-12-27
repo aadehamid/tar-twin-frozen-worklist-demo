@@ -233,7 +233,6 @@ def create_app(
     n_user = neo4j_user or os.environ.get("NEO4J_USER", "neo4j")
     n_pass = neo4j_password or os.environ.get("NEO4J_PASSWORD", "")
     iw_url = impactweb_url or os.environ.get("IMPACTWEB_URL", "")
-    sync_tok = twin_sync_token or os.environ.get("TWIN_SYNC_TOKEN", "demo-twin-sync-token")
     raise_tok = twin_raise_token or os.environ.get("TWIN_RAISE_TOKEN", "")
     mode = auth_mode or os.environ.get("AUTH_MODE", "local")
     j_secret = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
@@ -245,6 +244,13 @@ def create_app(
     # A world bundle that fails a check stops the start, so nobody sees a second Unit 5A.
     world_mode, world = from_environment(os.environ)
     requires_membership = bool(live_url or world_mode == "live")
+    # Neither the workshop default nor the Compose and laptop examples identify a live service.
+    demo_sync = "demo-twin-sync-token"
+    sync_tok = (twin_sync_token or os.environ.get("TWIN_SYNC_TOKEN", demo_sync)).strip()
+    if requires_membership and sync_tok in {"", demo_sync, "local-dev-twin-sync-token", "change-me-local-sync-token"}:
+        if iw_url and (impactweb_client is None or cmms_client is None):
+            raise ValueError("Set a dedicated TWIN_SYNC_TOKEN on the Twin and IMPACT Web for live PPC reads")
+        sync_tok = ""
     effective_open_access = bool(mode == "local" and open_access_raw and not requires_membership)
 
     # A schedule belongs to this application, issue and role. Only the plant and
@@ -254,6 +260,8 @@ def create_app(
     if resolve_dexpi_xml_dir(scen_dir).is_dir():
         plant_graph = build_plant_graph(scen_dir)
         schedule_store.load_plant_graph(plant_graph)
+    # Report the checked static topology, independent of any role-specific or persisted plan.
+    plant_counts = schedule_store.summary()
     store = schedule_store
     if n_uri:
         from twin.neo4j_store import Neo4jPlantStore
@@ -546,7 +554,7 @@ def create_app(
 
     @api.get("/api/v1/plant/summary")
     def plant_summary() -> dict:
-        return store.summary()
+        return plant_counts
 
     @api.get("/api/v1/plant/equipment")
     def list_equipment() -> list[dict]:

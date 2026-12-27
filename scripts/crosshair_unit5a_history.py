@@ -149,13 +149,13 @@ def estimate_fields(field: int, example: int) -> bool:
     return True
 
 
-def publication_key(variant: int, assessment: bool) -> bool:
+def publication_key(variant: int, field: int) -> bool:
     """An alias for the same instant cannot serve as a publication key.
 
-    pre: 0 <= variant <= 3
+    pre: 0 <= variant <= 3 and 0 <= field <= 2
     post: __return__ == (variant == 0)
     """
-    key = "assessment_published_at_utc" if assessment else "published_at_utc"
+    key = ("published_at_utc", "assessment_published_at_utc", "status_published_at_utc")[field]
     stamp = DATES[0][:-1] + ("Z", ".000000Z", "+00:00", ".1Z")[variant]
     try:
         check_publications({"nested": [{key: stamp}]}, "sample")

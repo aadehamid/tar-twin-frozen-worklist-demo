@@ -10,8 +10,8 @@ import {
   toRelateKey,
 } from "../graphInteraction";
 import type { NamedQueryId, NodeNeighborRow, NodePropertiesResult } from "../relateQueries";
-import type { EquipmentDetail, GraphExplainResponse, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
-import { useDecisionData } from "../decisionData";
+import type { EquipmentDetail, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
+import { useDecisionData, useRead, useRequestedRead } from "../decisionData";
 import type { Navigate, PlannerLocation } from "../plannerLocation";
 import { AskTwinDrawer } from "./AskTwinDrawer";
 import { GraphNodeInspector } from "./GraphNodeInspector";
@@ -447,7 +447,6 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const [stats, setStats] = useState<WorkerStats | null>(null);
   const [workerError, setWorkerError] = useState<string | null>(null);
   const [seedNonce, setSeedNonce] = useState<number>(0);
-  const [queryOutput, setQueryOutput] = useState<QueryRunOutput | null>(null);
   const [adhocOutput, setAdhocOutput] = useState<AdhocRunOutput | null>(null);
   const [textQuestion, setTextQuestion] = useState<string>("");
   const [clickedNode, setClickedNode] = useState<GraphNodeMeta | null>(null);
@@ -464,8 +463,6 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
   const [fullScreen, setFullScreen] = useState<boolean>(false);
   const [neo4jDrawerOpen, setNeo4jDrawerOpen] = useState<boolean>(false);
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
-  const [explain, setExplain] = useState<GraphExplainResponse | null>(null);
-  const [explainAiLoading, setExplainAiLoading] = useState<boolean>(false);
 
   const workerRef = useRef<Worker | null>(null);
   const reqSeqRef = useRef<number>(1);
@@ -514,7 +511,6 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     let cancelled = false;
     setStats(null);
     setWorkerError(null);
-    setQueryOutput(null);
 
     const w = new Worker(new URL("../relateWorker.ts", import.meta.url), { type: "module" });
     workerRef.current = w;
@@ -653,38 +649,25 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     return matchedRequests[0]?.request_id ?? "WR-5A-0001";
   }, [matchedRequests, selectedRequestId]);
 
-  // Execute the active named query inside Relate WASM whenever mode or selection changes
-  useEffect(() => {
-    if (!stats) return;
-    let cancelled = false;
-    const params =
-      mode === "equipment_neighborhood"
-        ? { tag: selectedTag }
-        : mode === "envelope_subgraph"
-          ? { envelope_id: selectedEnvelopeId }
-          : mode === "pid_sheet_context"
-            ? { sheet: selectedSheet }
-            : { request_id: effectiveRequestId };
-
-    callWorker({ type: "query", name: mode, params })
-      .then((res) => {
-        if (!cancelled) {
-          setQueryOutput(res as QueryRunOutput);
-          setWorkerError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) setWorkerError(err instanceof Error ? err.message : String(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [stats, mode, selectedTag, selectedEnvelopeId, selectedSheet, effectiveRequestId]);
+  // Hide the previous graph as soon as its selection or worker changes.
+  const targets: Record<NamedQueryId, [string, string]> = {
+    equipment_neighborhood: ["tag", selectedTag],
+    envelope_subgraph: ["envelope_id", selectedEnvelopeId],
+    pid_sheet_context: ["sheet", selectedSheet],
+    work_request_chain: ["request_id", effectiveRequestId],
+  };
+  const [parameter, activeTargetId] = targets[mode];
+  const params = { [parameter]: activeTargetId };
+  const queryKey = stats ? JSON.stringify([exerciseId, sessionKey, seedNonce, mode, params]) : null;
+  const query = useRead(queryKey,
+    () => callWorker({ type: "query", name: mode, params }) as Promise<QueryRunOutput>);
+  const queryOutput = query.data;
 
   const knownTagSet = useMemo(() => new Set(equipment.map((e) => e.tag)), [equipment]);
 
   // Execute validated ad-hoc read-only Cypher inside local Relate WASM worker when triggered from Explore bar or Text-to-Cypher panel
   useEffect(() => {
+    setAdhocOutput(null);
     if (!stats || !adhocCypher?.cypher) return;
     let cancelled = false;
     setTextQuestion(adhocCypher.question);
@@ -1206,59 +1189,16 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     };
   }, [exerciseId]);
 
-  const activeTargetId =
-    mode === "equipment_neighborhood"
-      ? selectedTag
-      : mode === "envelope_subgraph"
-        ? selectedEnvelopeId
-        : mode === "pid_sheet_context"
-          ? selectedSheet
-          : effectiveRequestId;
-
-  // Fetch instant deterministic "What you are seeing" banner whenever subgraph changes
-  useEffect(() => {
-    if (!queryOutput) return;
-    let cancelled = false;
-    twinApi
-      .explainGraph({
-        exercise_id: exerciseId,
-        mode,
-        target_id: activeTargetId,
-        origin_view: originView,
-        node_count: baseNvlData.nodes.length,
-        edge_count: baseNvlData.rels.length,
-        use_ai: false,
-      })
-      .then((res) => {
-        if (!cancelled) setExplain(res);
-      })
-      .catch(() => {
-        // non-fatal
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [exerciseId, mode, activeTargetId, originView, baseNvlData.nodes.length, baseNvlData.rels.length, queryOutput]);
-
-  const handleExplainWithAi = async () => {
-    setExplainAiLoading(true);
-    try {
-      const res = await twinApi.explainGraph({
-        exercise_id: exerciseId,
-        mode,
-        target_id: activeTargetId,
-        origin_view: originView,
-        node_count: nvlData.nodes.length,
-        edge_count: nvlData.rels.length,
-        use_ai: true,
-      });
-      setExplain(res);
-    } catch {
-      // keep existing deterministic summary
-    } finally {
-      setExplainAiLoading(false);
-    }
-  };
+  const explanationKey = queryOutput ? JSON.stringify([queryKey, originView]) : null;
+  const target = { exercise_id: exerciseId, mode, target_id: activeTargetId, origin_view: originView };
+  const summary = useRead(explanationKey, (signal) => twinApi.explainGraph({
+    ...target, node_count: baseNvlData.nodes.length, edge_count: baseNvlData.rels.length, use_ai: false,
+  }, signal));
+  // An optional explanation describes the displayed graph, including expanded neighbors.
+  const graph = { ...target, node_count: nvlData.nodes.length, edge_count: nvlData.rels.length };
+  const ai = useRequestedRead(summary.data ? JSON.stringify([explanationKey, graph]) : null,
+    (signal) => twinApi.explainGraph({ ...graph, use_ai: true }, signal));
+  const explain = ai.data ?? summary.data;
 
   const runnableCypher = useMemo(() => {
     if (adhocOutput?.cypher) return adhocOutput.cypher;
@@ -1459,6 +1399,10 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
       )}
 
       {/* Instant deterministic "What you are seeing" banner + optional cached AI explanation */}
+      {summary.error && <div className="notice err" role="alert">
+        {summary.error} <button type="button" className="btn-subtle" onClick={summary.retry}>Retry explanation</button>
+      </div>}
+      {ai.error && <div className="notice err" role="alert">{ai.error}</div>}
       {explain && (
         <section className="surface-panel" style={{ marginBottom: "0.9rem", borderLeft: "3px solid var(--accent-code)" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem", flexWrap: "wrap" }}>
@@ -1483,18 +1427,18 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
             <button
               type="button"
               className="btn-subtle"
-              disabled={explainAiLoading}
-              onClick={() => void handleExplainWithAi()}
+              disabled={ai.loading}
+              onClick={ai.run}
             >
-              {explainAiLoading ? "Asking AI..." : explain.ai_narrative ? "Refresh AI note" : "Explain with AI"}
+              {ai.loading ? "Asking AI..." : explain.ai_narrative ? "Refresh AI note" : "Explain with AI"}
             </button>
           </div>
         </section>
       )}
 
-      {workerError && (
+      {(workerError || query.error) && (
         <div className="notice err" role="alert" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem" }}>
-          <span>{workerError}</span>
+          <span>{workerError || query.error}</span>
           <button type="button" className="btn-subtle" onClick={() => setSeedNonce((n) => n + 1)}>
             Retry graph load
           </button>

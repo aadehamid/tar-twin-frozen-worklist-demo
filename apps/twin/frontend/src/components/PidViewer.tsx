@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { fetchSvgText } from "../api";
-import { useDecisionData } from "../decisionData";
+import { useDecisionData, useRead } from "../decisionData";
 import type { Navigate, PlannerLocation } from "../plannerLocation";
 import type { EquipmentDetail, IsolationEnvelope, PidSheet, ScopeItem } from "../types";
 import { AskTwinDrawer } from "./AskTwinDrawer";
@@ -98,33 +98,10 @@ export const PidViewer: React.FC<PidViewerProps> = ({
     Boolean(pidLocation && signedIn && ready && pidLocation.ask),
     scopeItems
   );
-  const [svgMarkup, setSvgMarkup] = useState<string>("");
-  const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
+  const { data: svgMarkup = "", loading, error, retry } = useRead(activeSheet,
+    (signal) => fetchSvgText(activeSheet, signal));
   const [zoomPct, setZoomPct] = useState<number>(100);
   const hostRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    fetchSvgText(activeSheet)
-      .then((txt) => {
-        if (!cancelled) {
-          setSvgMarkup(txt);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
-          setLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSheet]);
 
   const activeEnvelope = useMemo(
     () => envelopes.find((e) => e.id === activeEnvelopeId) ?? null,
@@ -248,7 +225,7 @@ export const PidViewer: React.FC<PidViewerProps> = ({
             {loading && <p style={{ padding: "1.5rem", color: "#334155" }}>Loading {activeSheet}...</p>}
             {error && (
               <div className="notice err" style={{ margin: "1rem" }}>
-                {error}
+                {error} <button type="button" onClick={retry}>Try again</button>
               </div>
             )}
             <div

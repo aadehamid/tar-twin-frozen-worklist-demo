@@ -219,17 +219,22 @@ def test_invalid_publication_time_stops_a_bundle_before_inspection(stamp):
 
     files = planning_files()
     files[OT]["asset_streams"][0]["points"][-1]["published_at_utc"] = stamp
-    with pytest.raises(BundleRefused, match="stream date"):
+    with pytest.raises(BundleRefused, match="stream publication key"):
         example_world(files)
 
 
-def test_utc_offsets_are_normalized_but_cannot_create_receipts():
+def test_an_offset_is_valid_on_an_observation_but_invalid_on_a_publication():
+    from twin.world_bundle_consumer import BundleRefused
+
     files = planning_files()
     point = files[OT]["asset_streams"][0]["points"][-1]
     point["timestamp_utc"] = "2028-03-31T19:00:00-05:00"
     cli = OtHistorianClient(data_dir=REPO_ROOT / "data", world=example_world(files), world_mode="pinned")
     assert cli.process_basis()["catalyst_aging"]["current_wabt_c"] == 313.25
     point["published_at_utc"] = point["timestamp_utc"]
+    with pytest.raises(BundleRefused, match="stream publication key"):
+        example_world(files)
+    point["published_at_utc"] = "2028-03-31T23:59:59Z"
     cli = OtHistorianClient(data_dir=REPO_ROOT / "data", world=example_world(files), world_mode="pinned")
     assert cli.process_basis()["catalyst_aging"]["current_wabt_c"] is None
 

@@ -196,7 +196,7 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `AUTH_MODE` | `local` (JWT login) or `exe` (edge headers) | `local` |
 | `FACILITATOR_PASSWORD` | Local admin password override for `facilitator@demo.local` | `demo-pass-2028` when unset |
 | `EDGE_AUTH_SECRET` | Shared secret between Caddy edge and backend services | local dev value |
-| `TWIN_SYNC_TOKEN` | Read-only machine token for twin sync and CMMS reads | local dev value |
+| `TWIN_SYNC_TOKEN` | Read-only machine token for Twin sync and CMMS reads. With live PPC and IMPACT Web, configure the same dedicated value on both applications. | Local development only. The live connector refuses the examples. |
 | `TWIN_RAISE_TOKEN` | Delegated machine token restricted to `POST /api/v1/twin/change-requests` | local dev value |
 | `DECISION_KEY_HEADER` | Pinned HTTP header for the decision key | empty |
 | `DECISION_ENDPOINT` | Pinned native HTTPS decision endpoint | empty |

@@ -3,7 +3,7 @@ import { operatingMonths as MONTHS } from "../operatingHistory";
 import { twinApi } from "../api";
 import type { WorkPackageRecord } from "../types";
 import { OrderSources } from "./OrderSources";
-import { useEditableRead, useRead } from "../decisionData";
+import { useDraft, useEditableRead, useRead } from "../decisionData";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface JobPacksRiskViewProps {
@@ -23,25 +23,6 @@ function fmtUsd(val: number): string {
 }
 
 type ReviewAction = "comment" | "acknowledge_revision" | "flag_field_constraint";
-
-// Keep drafts in this view only. A response for an older save cannot clear
-// edits made while it was in flight or attach them to a different revision.
-function useDraft<T extends object>(key: string, initial: T) {
-  const [all, setAll] = useState<Record<string, T>>({});
-  const value = all[key] ?? initial;
-  function edit(patch: Partial<T>) {
-    setAll((prev) => ({ ...prev, [key]: { ...(prev[key] ?? initial), ...patch } }));
-  }
-  function saved() {
-    setAll((prev) => {
-      if (prev[key] !== value) return prev;
-      const copy = { ...prev };
-      delete copy[key];
-      return copy;
-    });
-  }
-  return [value, edit, saved] as const;
-}
 
 export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedTag, shift, exerciseId, token, theme, onSelectTag }: JobPacksRiskViewProps) {
   const [notice, setNotice] = useState<{ key: string; text: string; failed: boolean } | null>(null);
@@ -68,11 +49,13 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   const permitPlan = useRead(selectedPkg?.planning_basis?.assignments ? reqKey : null,
     (signal) => twinApi.scheduleSimops(asOfMonth, exerciseId, token, signal));
 
-  // A write can finish after a row switch. Keep its message with the originating pack,
-  // even when the write creates a new revision and the old drafts no longer apply.
-  const packKey = JSON.stringify([reqKey, syncedJobPacks?.exercise_epoch, selectedTag, selectedPkg?.package_id]);
-  const currentNotice = notice?.key === packKey ? notice : null;
-  const showMessage = (text: string, failed = false) => setNotice({ key: packKey, text, failed });
+  // Keep the receipt with its original selection through a failed reload or a reset.
+  // The draft itself must match the issued package, revision and epoch.
+  const noticeKey = JSON.stringify([reqKey, selectedTag]);
+  const currentNotice = notice?.key === noticeKey ? notice : null;
+  const showMessage = (text: string, failed = false) => setNotice({ key: noticeKey, text, failed });
+  const showError = (text: string) => showMessage(text, true);
+  const packKey = JSON.stringify([noticeKey, syncedJobPacks?.exercise_epoch, selectedPkg?.package_id]);
   const revision = JSON.stringify([packKey, selectedPkg?.current_revision?.revision_id]);
   const contractors = selectedPkg?.eligible_contractors ?? [];
   const [choice, choose] = useDraft(revision, { id: "" });
@@ -98,7 +81,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   }, [syncedRisk, caseTag, caseApiPart]);
 
   const caseKitCode = matchingKitsForCase.find((k) => k.item_code === draft.kitCode)?.item_code ?? "";
-  const canLogCase = !isHistoricalReadOnly && caseSummary.trim().length >= 5 && caseTag.trim() !== ""
+  const canLogCase = !plan.saving && !isHistoricalReadOnly && caseSummary.trim().length >= 5 && caseTag.trim() !== ""
     && caseHours !== "" && caseCost !== "" && syncedRisk?.valid_api_579_parts.includes(caseApiPart);
 
   function replacePackage(updated: WorkPackageRecord) {
@@ -109,129 +92,97 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
     });
   }
 
-  async function handleSimulateScopeEdit() {
+  function handleSimulateScopeEdit() {
     if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
-    const current = plan.beginEdit();
     setNotice(null);
-    try {
-      const updated = await twinApi.recordJobPackScopeEdit(
-        selectedPkg.package_id,
-        {
-          change_summary: `Added supplementary UT thickness grid on ${selectedPkg.equipment_tag} nozzles`,
-          expected_epoch: syncedJobPacks.exercise_epoch,
-        },
-        asOfMonth,
-        exerciseId,
-        token,
+    return plan.save(() => twinApi.recordJobPackScopeEdit(
+      selectedPkg.package_id,
+      {
+        change_summary: `Added supplementary UT thickness grid on ${selectedPkg.equipment_tag} nozzles`,
+        expected_epoch: syncedJobPacks.exercise_epoch,
+      },
+      asOfMonth,
+      exerciseId,
+      token,
+    ), (updated) => {
+      replacePackage(updated);
+      showMessage(
+        `Recorded scope edit on ${selectedPkg.package_id}; revision ${updated.current_revision?.revision_id ?? "current"} is now stale.`,
       );
-      if (current()) {
-        replacePackage(updated);
-        showMessage(
-          `Recorded scope edit on ${selectedPkg.package_id}; revision ${updated.current_revision?.revision_id ?? "current"} is now stale.`,
-        );
-      }
-    } catch (err: unknown) {
-      if (!current()) return;
-      showMessage(err instanceof Error ? err.message : "Failed to record scope edit", true);
-      plan.retry();
-    }
+    }, showError);
   }
 
-  async function handleIssueRevision() {
+  function handleIssueRevision() {
     if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
-    const current = plan.beginEdit();
     setNotice(null);
-    try {
-      const updated = await twinApi.createJobPackRevision(
-        selectedPkg.package_id,
-        {
-          revision_note: "Issued refreshed immutable revision incorporating latest scope edits and P&ID redlines.",
-          redline_summary: `Updated weld-zone redlines on ${selectedPkg.sheet || "U5A-PID-001"}`,
-          expected_epoch: syncedJobPacks.exercise_epoch,
-        },
-        asOfMonth,
-        exerciseId,
-        token,
+    return plan.save(() => twinApi.createJobPackRevision(
+      selectedPkg.package_id,
+      {
+        revision_note: "Issued refreshed immutable revision incorporating latest scope edits and P&ID redlines.",
+        redline_summary: `Updated weld-zone redlines on ${selectedPkg.sheet || "U5A-PID-001"}`,
+        expected_epoch: syncedJobPacks.exercise_epoch,
+      },
+      asOfMonth,
+      exerciseId,
+      token,
+    ), (updated) => {
+      replacePackage(updated);
+      showMessage(
+        `Issued immutable ${updated.current_revision?.revision_id ?? "new revision"} for ${selectedTag}. The previous revision is archived.`,
       );
-      if (current()) {
-        replacePackage(updated);
-        showMessage(
-          `Issued immutable ${updated.current_revision?.revision_id ?? "new revision"} for ${selectedTag}. The previous revision is archived.`,
-        );
-      }
-    } catch (err: unknown) {
-      if (!current()) return;
-      showMessage(err instanceof Error ? err.message : "Failed to issue new revision", true);
-      plan.retry();
-    }
+    }, showError);
   }
 
-  async function handleSubmitContractorReview(e: React.FormEvent) {
+  function handleSubmitContractorReview(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPkg || !selectedPkg.current_revision || !syncedJobPacks || isHistoricalReadOnly) return;
     if (outside && contractorAction === "acknowledge_revision") return;
     if (!contractorId || contractorNote.trim().length < 3) return;
-    const current = plan.beginEdit();
+    const revisionId = selectedPkg.current_revision.revision_id;
     setNotice(null);
-    try {
-      const updated = await twinApi.addContractorReview(
-        selectedPkg.package_id,
-        {
-          contractor_id: contractorId,
-          action: contractorAction,
-          note: contractorNote.trim(),
-          expected_revision_id: selectedPkg.current_revision.revision_id,
-          expected_epoch: syncedJobPacks.exercise_epoch,
-        },
-        asOfMonth,
-        exerciseId,
-        token,
-      );
-      if (current()) {
-        replacePackage(updated);
-        savedReview();
-        showMessage(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
-      }
-    } catch (err: unknown) {
-      if (!current()) return;
-      showMessage(err instanceof Error ? err.message : "Failed to submit contractor review", true);
-      plan.retry();
-    }
+    return plan.save(() => twinApi.addContractorReview(
+      selectedPkg.package_id,
+      {
+        contractor_id: contractorId,
+        action: contractorAction,
+        note: contractorNote.trim(),
+        expected_revision_id: revisionId,
+        expected_epoch: syncedJobPacks.exercise_epoch,
+      },
+      asOfMonth,
+      exerciseId,
+      token,
+    ), (updated) => {
+      replacePackage(updated);
+      savedReview();
+      showMessage(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
+    }, showError);
   }
 
-  async function handleLogDiscoveryCase(e: React.FormEvent) {
+  function handleLogDiscoveryCase(e: React.FormEvent) {
     e.preventDefault();
     if (!syncedRisk || !canLogCase) return;
-    const current = plan.beginEdit();
     setNotice(null);
-    try {
-      const created = await twinApi.logDiscoveryCase(
-        {
-          equipment_tag: caseTag.trim(),
-          shift_number: caseShift,
-          finding_summary: caseSummary.trim(),
-          api_579_part: caseApiPart,
-          if_found_kit_code: caseKitCode || null,
-          estimated_additional_hours: Number(caseHours),
-          estimated_additional_cost_usd: Number(caseCost),
-          expected_epoch: syncedRisk.exercise_epoch,
-        },
-        exerciseId,
-        token,
-      );
-      if (!current()) return;
+    return plan.save(() => twinApi.logDiscoveryCase(
+      {
+        equipment_tag: caseTag.trim(),
+        shift_number: caseShift,
+        finding_summary: caseSummary.trim(),
+        api_579_part: caseApiPart,
+        if_found_kit_code: caseKitCode || null,
+        estimated_additional_hours: Number(caseHours),
+        estimated_additional_cost_usd: Number(caseCost),
+        expected_epoch: syncedRisk.exercise_epoch,
+      },
+      exerciseId,
+      token,
+    ), (created) => {
       savedCase();
-      const freshCases = await twinApi.discoveryCases(exerciseId, token);
-      if (!current()) return;
-      plan.update((previous) => ({ ...previous, cases: freshCases.cases }));
       showMessage(
         `Logged ${created.case_id} on ${created.equipment_tag} (shift ${created.shift_number}) pending engineering disposition.`,
       );
-    } catch (err: unknown) {
-      if (!current()) return;
-      showMessage(err instanceof Error ? err.message : "Failed to log discovery case", true);
       plan.retry();
-    }
+    }, showError);
   }
 
   // High-contrast theme-aware palettes (>= 4.5:1 on both dark #202226 and light #ffffff backgrounds)
@@ -560,7 +511,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     <button
                       type="button"
                       className="btn-subtle"
-                      disabled={revisionLocked}
+                      disabled={revisionLocked || plan.saving}
                       onClick={handleSimulateScopeEdit}
                     >
                       Record scope edit
@@ -568,7 +519,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     <button
                       type="button"
                       className="btn-subtle"
-                      disabled={revisionLocked}
+                      disabled={revisionLocked || plan.saving}
                       onClick={handleIssueRevision}
                     >
                       Issue new revision
@@ -670,7 +621,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                   <button
                     type="submit"
                     className="btn-subtle"
-                    disabled={isHistoricalReadOnly || (outside && contractorAction === "acknowledge_revision") ||
+                    disabled={plan.saving || isHistoricalReadOnly || (outside && contractorAction === "acknowledge_revision") ||
                       !selectedPkg.current_revision || !contractorId || contractorNote.trim().length < 3}
                   >
                     Submit contractor entry

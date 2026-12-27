@@ -14,7 +14,9 @@ The release pin is pending. Leave the settings empty until the publisher supplie
 
 Use one bundle source. The older `PPC_OBSERVABLE_API_URL` is a separate planning connector and cannot supply operating history. Set no legacy URL alongside a bundle. A configured source that fails verification stops startup. A service token never signs a visitor in.
 
-When using a live source, sign in to the exercise before reading its work list, baseline, graph or dated evidence. Changing exercise, account or acting role clears the previous view. If a check fails, use **Try again** to load the current work list.
+When the Twin connects to IMPACT Web and a live PPC source, set the same dedicated `TWIN_SYNC_TOKEN` on both applications. The Twin refuses to start that connection with an empty value or a workshop, Compose or laptop example. The PPC session and IMPACT Web sync use separate credentials.
+
+Sign in to the exercise before reading a live source's work list, baseline, graph or dated evidence. Changing exercise, account or acting role clears the previous view. If a check fails, use **Try again** to load the current work list.
 
 The Twin builds the schedule graph in memory for the current role, including when the exercise uses Neo4j. The plant and saved work list can persist across restarts. A schedule left in the database cannot supply the current graph. The network and bay require the matching authorized schedule. The bay also requires the equipment in the pinned study. The same checks apply to a verified folder and a verified download.
 

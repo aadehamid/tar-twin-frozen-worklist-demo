@@ -588,13 +588,32 @@ def test_unconfigured_restart_never_exports_a_previous_schedule(monkeypatch):
     route = "/api/v1/graph/export.cypher"
     assert "ACT-5A-030" in TestClient(app).get(route).text
     # This is what a previous installation could have left in its database.
+    topology = db.summary()
     db.project_schedule_4_2(app.state.schedule_client.graph_schedule())
     assert "ACT-5A-030" in db.export_cypher()
     monkeypatch.setenv("PPC_ROLE", "Unassigned")
     restarted = create_app(neo4j_uri="bolt://unused.invalid")
     assert restarted.state.store is db
+    assert TestClient(restarted).get("/api/v1/plant/summary").json() == topology
     assert restarted.state.schedule_4_2_error
     result = TestClient(restarted).get(route)
     assert result.status_code == 200 and "R-5102" in result.text
     assert "ACT-5A-030" not in result.text, "restart exported another role's schedule"
     assert "ACT-5A-030" in db.export_cypher(), "reading a different issue must leave the database alone"
+
+
+@pytest.mark.parametrize("mode", ["local", "exe"])
+def test_standalone_membership_only_belongs_to_the_demo_exercise(monkeypatch, mode):
+    from twin import auth
+
+    monkeypatch.delenv("IMPACTWEB_URL", raising=False)
+    identity = next(iter(auth.STANDALONE_DEMO_USERS.values()))
+    # Use the result of a successful local identity check to isolate exercise binding.
+    with patch.object(auth, "decode_jwt", return_value={"sub": identity["id"]}):
+        client = TestClient(create_app(auth_mode=mode, jwt_secret="fixture-only", edge_auth_secret="fixture-only"))
+        if mode == "local":
+            client.headers.update({"Authorization": "Bearer synthetic-user"})
+        else:
+            client.headers.update({"X-Edge-Auth": "fixture-only", "X-ExeDev-Email": identity["email"]})
+        assert client.get("/api/v1/auth/me?exercise_id=EX-DEMO").status_code == 200
+        assert client.get("/api/v1/auth/me?exercise_id=EX-OTHER").status_code == 403

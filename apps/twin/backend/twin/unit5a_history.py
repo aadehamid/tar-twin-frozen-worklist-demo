@@ -70,7 +70,7 @@ def check_publications(value: Any, field: str) -> None:
             check_publications(row, field)
     elif isinstance(value, dict):
         for key, child in value.items():
-            if key in ("published_at_utc", "assessment_published_at_utc"):
+            if key == "published_at_utc" or key.endswith("_published_at_utc"):
                 _publication(child, field)
             elif isinstance(child, (list, dict)):
                 check_publications(child, field)

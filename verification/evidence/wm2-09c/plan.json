@@ -11,8 +11,8 @@
      "tool": "pytest",
      "version": "pytest 9.2.0, Hypothesis 6.179.0, pypdf 7.4.2, FastAPI 0.168.5, httpx 0.29.0, Relate 1.4.0",
      "runtime": "CPython 3.12.13",
-     "configuration": "uv run --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with \"opentelemetry-api<1.46\" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python -m pytest -p no:cacheprovider -q tests/test_world_bundle.py tests/test_unit5a_history.py tests/test_unit5a_properties.py tests/test_ppc_unit5a_alignment.py tests/test_analyst_cypher.py::test_one_process_cannot_reuse_operating_evidence_between_apps tests/test_planning_network.py tests/test_exchanger_bay.py tests/test_shift_calendar.py tests/test_unit5a_v2_foundation.py::test_verify_upstream_unit5a_v2_cli_passes_offline",
-     "scope": "Open manufactured folders and authenticated loopback responses through the application. Check parity cases, source identity, roles, receipts, dates, gap handling, inspection, forecasts, plan economics and separation of workshop values. Verify cache isolation, calendar completeness and supplement identity in the graph, network and bay. Confirm archive-only downloads in both APIs. Run the standalone archive verifier with and without site packages. Check live visitor membership on URL and body selections. Reuse a plant store across a role change and save after restart before matching initializes.",
+     "configuration": "uv run --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with \"opentelemetry-api<1.46\" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python -m pytest -p no:cacheprovider -q tests/test_world_bundle.py tests/test_unit5a_history.py tests/test_unit5a_properties.py tests/test_ppc_unit5a_alignment.py tests/test_analyst_cypher.py::test_one_process_cannot_reuse_operating_evidence_between_apps tests/test_planning_answers.py::test_cypher_cache_key_separates_budget_usd tests/test_planning_answers.py::test_analyst_scope_isolates_sheet_and_envelope tests/test_planning_network.py tests/test_exchanger_bay.py tests/test_shift_calendar.py tests/test_unit5a_v2_foundation.py::test_verify_upstream_unit5a_v2_cli_passes_offline tests/test_wave_a_telemetry_isolation.py tests/test_upstream_unit5a_bundle.py::test_doc_eml_02_semantic_parity_with_cr_5a_007_across_index_bundle_and_apps",
+     "scope": "Open manufactured folders and authenticated loopback responses through the application. Check parity cases, source identity, roles, receipts, dates, gap handling, inspection, forecasts, plan economics and separation of workshop values. Verify cache isolation across applications and selections, calendar completeness and supplement identity in the graph, network and bay. Confirm archive-only downloads in both APIs. Run the standalone archive verifier with and without site packages. Check live visitor membership on URL and body selections. Reuse a plant store across a role change and save after restart before matching initializes. Check service configuration, standalone membership and public topology independently of the schedule. Keep the seal change scope in the archive summary. Distinguish an offset observation from an invalid publication key and a missing receipt.",
      "assumptions": [
       "The registers, static design and calendar come from the preserved synthetic issues. Operating points and grants are examples.",
       "The publisher provides expected answers for the shared cases. Loopback cannot verify a hosted service or the released pin.",
@@ -93,7 +93,10 @@
        "apps/twin/backend/twin/question_log.py",
        "apps/twin/backend/twin/scope_comparison.py",
        "apps/twin/backend/twin/side_questions.py",
-       "apps/twin/backend/twin/synthetic_input.py"
+       "apps/twin/backend/twin/synthetic_input.py",
+       "jobs/scenario/__init__.py",
+       "jobs/scenario/dexpi_builder.py",
+       "jobs/scenario/shacl_export.py"
       ],
       "harness": [
        "tests/test_world_bundle.py",
@@ -103,19 +106,27 @@
        "tests/world_bundle_example.py",
        "scripts/world_bundle_controls.py",
        "tests/test_analyst_cypher.py",
+       "tests/test_planning_answers.py",
        "tests/test_planning_network.py",
        "tests/test_exchanger_bay.py",
        "tests/test_shift_calendar.py",
-       "tests/test_unit5a_v2_foundation.py"
+       "tests/test_unit5a_v2_foundation.py",
+       "tests/test_wave_a_telemetry_isolation.py",
+       "tests/test_upstream_unit5a_bundle.py"
       ],
       "configuration": [
        "data/upstream/world-bundle/lock.json",
        "data/upstream/world-bundle/parity_vectors.json",
-       "specs/shapes.ttl"
+       "specs/shapes.ttl",
+       "pytest.ini"
       ],
       "requirements": [
        "data/upstream/world-bundle/README.md",
-       "docs/decisions.md"
+       "docs/decisions.md",
+       "README.md",
+       "AGENTS.md",
+       "docs/beyond-workshop-value.md",
+       "docs/answers/2026-12-26-unit5a-history.md"
       ],
       "domain": [
        "data/upstream/unit5a-network.json",
@@ -128,14 +139,54 @@
        "data/upstream/unit5a-v1/plant/equipment-master.json",
        "data/upstream/unit5a-bay/manifest.json",
        "data/upstream/unit5a-bay/bay.glb",
-       "data/upstream/unit5a-bay/bay.svg"
+       "data/upstream/unit5a-bay/bay.svg",
+       "data/upstream/unit5a-v1/context/timeline-crosswalk.json",
+       "data/upstream/unit5a-v1/context/evidence-items.json",
+       "data/upstream/unit5a-v1/context/artifact-manifest.json",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-01-rel.docx",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-02-plotly.html",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-03-xlsx.xlsx",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-04-deck.pptx",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-05-vtt.vtt",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-06-eml.eml",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-07-pdf.pdf",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-08-otjson.json",
+       "data/upstream/unit5a-v1/context/documents/brief-api510-inspection-d5102-a5101-c5102.pdf",
+       "data/upstream/unit5a-v1/context/documents/email-01-c5101-nozzle-n3-late-add.eml",
+       "data/upstream/unit5a-v1/context/documents/email-02-k5101-dry-gas-seal-late-add.eml",
+       "data/upstream/unit5a-v1/context/documents/email-03-online-executable-downtime-reject.eml",
+       "data/upstream/unit5a-v1/context/documents/email-04-d5102-late-capital-missing-ifc.eml",
+       "data/upstream/unit5a-v1/context/documents/lookback-2025-unit5a-phase7.pdf",
+       "data/upstream/unit5a-v1/context/documents/memo-wm3-catalyst-eor-r5101-r5102.pdf",
+       "data/upstream/unit5a-v1/context/documents/minutes-drb-scope-challenge-tar5a.pdf",
+       "data/upstream/unit5a-v1/context/documents/report-e5101-exchanger-fouling-ep.pdf",
+       "data/upstream/unit5a-v1/context/documents/unit-5a-master-blinds-list.csv",
+       "data/upstream/unit5a-v1/ot/unit5a-ice-mapping.yaml",
+       "data/upstream/unit5a-v1/plant/battery-limit-stream-map.json",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-001.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-002.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-003.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-004.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-005.xml",
+       "data/upstream/unit5a-v1/plant/process-basis.json"
       ],
       "generated": [
        "data/scenario/manifest.json",
        "data/scenario/scenario-config.json",
        "data/scenario/work-requests.json",
        "data/scenario/unstructured-manifest.json",
-       "data/scenario/documents/index.json"
+       "data/scenario/documents/index.json",
+       "data/scenario/late-scope.json",
+       "data/scenario/answer-key.json",
+       "data/scenario/dexpi/510-PID-001.svg",
+       "data/scenario/dexpi/510-PID-002.svg",
+       "data/scenario/dexpi/510-PID-003.svg",
+       "data/scenario/dexpi/510-PID-004.svg",
+       "data/scenario/dexpi/510-PID-005.svg",
+       "data/scenario/isolation-envelopes.json",
+       "data/scenario/matcher-ai-fixtures.json",
+       "data/scenario/plot-plan.json",
+       "data/scenario/side-questions-artifact.json"
       ]
      }
     },
@@ -146,7 +197,7 @@
      "version": "pytest 9.2.0, Hypothesis 6.179.0, pypdf 7.4.2, FastAPI 0.168.5, httpx 0.29.0",
      "runtime": "CPython 3.12.13",
      "configuration": "uv run --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with \"opentelemetry-api<1.46\" --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python scripts/world_bundle_controls.py --logs LOG_DIR",
-     "scope": "In disposable copies remove each listed guard in turn. Require the named assertion to fail with its expected diagnostic and then pass on restoration. Verify exact publication keys, denial and estimate receipt handling, visitor membership, external model and graph isolation and archive access on both servers. Change the candidate consumer check, the baseline route, the application cache key, calendar handling and the complete schedule requirement for the bay.",
+     "scope": "In disposable copies remove each listed guard in turn. Require the named assertion to fail with its expected diagnostic and then pass on restoration. Verify exact publication keys, denial and estimate receipt handling, visitor membership, external model and graph isolation and archive access on both servers. Change the candidate consumer check, the baseline route, the application cache key, calendar handling and the complete schedule requirement for the bay. Check the same bay condition without a bundle, public counts after schedule projection and the live service configuration on test doubles.",
      "assumptions": [
       "Each run changes one condition. Combinations of faults remain outside this check."
      ],
@@ -223,7 +274,10 @@
        "apps/twin/backend/twin/question_log.py",
        "apps/twin/backend/twin/scope_comparison.py",
        "apps/twin/backend/twin/side_questions.py",
-       "apps/twin/backend/twin/synthetic_input.py"
+       "apps/twin/backend/twin/synthetic_input.py",
+       "jobs/scenario/__init__.py",
+       "jobs/scenario/dexpi_builder.py",
+       "jobs/scenario/shacl_export.py"
       ],
       "harness": [
        "tests/test_world_bundle.py",
@@ -250,14 +304,28 @@
        "data/upstream/unit5a-v1/plant/equipment-master.json",
        "data/upstream/unit5a-bay/manifest.json",
        "data/upstream/unit5a-bay/bay.glb",
-       "data/upstream/unit5a-bay/bay.svg"
+       "data/upstream/unit5a-bay/bay.svg",
+       "data/upstream/unit5a-v1/context/documents/minutes-drb-scope-challenge-tar5a.pdf",
+       "data/upstream/unit5a-v1/context/evidence-items.json",
+       "data/upstream/unit5a-v1/context/timeline-crosswalk.json",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-001.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-002.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-003.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-004.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-005.xml"
       ],
       "generated": [
        "data/scenario/manifest.json",
        "data/scenario/scenario-config.json",
        "data/scenario/work-requests.json",
        "data/scenario/unstructured-manifest.json",
-       "data/scenario/documents/index.json"
+       "data/scenario/documents/index.json",
+       "data/scenario/answer-key.json",
+       "data/scenario/isolation-envelopes.json",
+       "data/scenario/late-scope.json",
+       "data/scenario/matcher-ai-fixtures.json",
+       "data/scenario/plot-plan.json",
+       "data/scenario/side-questions-artifact.json"
       ]
      }
     },
@@ -268,13 +336,14 @@
      "version": "crosshair-tool 0.0.118, z3-solver 5.5.0.0, httpx 0.29.0, pydantic 2.14.4",
      "runtime": "CPython 3.12.13",
      "configuration": "PYTHONPATH=\"$PWD/apps/twin/backend:$PWD/tests\" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 --with z3-solver==5.5.0.0 --with httpx --with pydantic python -m crosshair check --report_all --per_condition_timeout 10 scripts/crosshair_unit5a_history.py",
-     "scope": "Check each postcondition within the templates in docs/verification.md. Match confirmations by source line. Exercise role mapping, receipts for the series, assessment, reading, model and estimate, exact publication keys, inspection rules for either month, catalyst identity and values, and the workshop label. Break each rule in a separate temporary copy and verify the restored files.",
+     "scope": "Check each postcondition within the templates in docs/verification.md. Match confirmations by source line. Exercise role mapping, receipts for the series, assessment, reading, model and estimate, exact publication keys including order status, inspection rules for either month, catalyst identity and values, and the workshop label. Break each rule in a separate temporary copy and verify the restored files.",
      "assumptions": [
       "Small Boolean and bounded integer templates exercise the production decisions. They exclude I/O and full histories. Missing confirmations are inconclusive."
      ],
      "control_required": true,
      "inputs": {
       "implementation": [
+       "apps/twin/backend/twin/__init__.py",
        "apps/twin/backend/twin/world_bundle.py",
        "apps/twin/backend/twin/world_bundle_consumer.py",
        "apps/twin/backend/twin/unit5a_access.py",
@@ -282,7 +351,8 @@
        "apps/twin/backend/twin/observable.py",
        "apps/twin/backend/twin/contracts.py",
        "apps/twin/backend/twin/telemetry_iow.py",
-       "apps/twin/backend/twin/v2_bundle_verify.py"
+       "apps/twin/backend/twin/v2_bundle_verify.py",
+       "apps/twin/backend/twin/synthetic_input.py"
       ],
       "harness": [
        "tests/world_bundle_example.py",
@@ -345,8 +415,8 @@
      "tool": "Playwright and pytest",
      "version": "Playwright 1.66.1, Chrome 159.0.8154.113, pytest 9.2.0, uvicorn 0.58.0, FastAPI 0.168.5, httpx 0.29.0",
      "runtime": "CPython 3.12.13, Node.js 22.23.2, npm 12.2.2",
-     "configuration": "Run npm run build in both frontend directories, then python -m pytest -p no:cacheprovider -q --tb=short tests/e2e/test_twin_ui.py::test_unit5a_operating_panel tests/e2e/test_unit5a_sessions.py tests/e2e/test_unit5a_archives.py tests/e2e/test_twin_ui.py::test_map_decisions_and_url_restore_the_same_work",
-     "scope": "In the built applications use loopback services, a pinned invented export, an authenticated GET of the same fixture and an unconfigured application. Check KPIs, month changes with delayed replies, error and retry, trends, visitor login, graph role changes, failure after baseline and budget refresh, archive notices and explicit downloads. Check the map and historical links, the live bay study, guest access, failed role and scope reads, returning to a pending month or budget, failed handback recovery and changed isolation and engineering inputs.",
+     "configuration": "Run npm run build in both frontend directories, then python -m pytest -p no:cacheprovider -q --tb=short tests/e2e/test_twin_ui.py::test_unit5a_operating_panel tests/e2e/test_unit5a_sessions.py tests/e2e/test_unit5a_archives.py tests/e2e/test_twin_ui.py::test_map_decisions_and_url_restore_the_same_work tests/e2e/test_unit5a_edits.py tests/e2e/test_twin_ui.py::test_job_pack_drafts_follow_the_revision_and_equipment tests/e2e/test_unit5a_selection.py",
+     "scope": "In the built applications use loopback services, a pinned invented export, an authenticated GET of the same fixture and an unconfigured application. Check KPIs, month changes with delayed replies, error and retry, trends, visitor login, graph role changes, failure after baseline and budget refresh, archive notices and explicit downloads. Check the map and historical links, the live bay study, guest access, failed role and scope reads, returning to a pending month or budget, failed handback recovery and changed isolation and engineering inputs. Test deleted exercises, recovery when identity verification fails, the phone question button, overlapping writes, receipts after a failed refresh and drafts by revision and envelope. Delay graph, exploration and triage responses across changes of equipment, role and question. Verify that failed drawing and matching lookups remove the prior result.",
      "assumptions": [
       "These tests cover selected browser flows and phone and desktop viewports on one browser. All services and storage are local and temporary. IMPACT Web has no committed frontend dependency lock. No hosted endpoint, release pin or persistent graph database is tested.",
       "Record the hashes of the installed frontend package lists with the test results. The local dependency trees are outside the repository."
@@ -498,7 +568,11 @@
        "tests/e2e/test_unit5a_sessions.py",
        "tests/e2e/test_unit5a_archives.py",
        "tests/world_bundle_example.py",
-       "tests/e2e/column_change.py"
+       "tests/e2e/column_change.py",
+       "tests/e2e/__init__.py",
+       "tests/e2e/unit5a_session.py",
+       "tests/e2e/test_unit5a_edits.py",
+       "tests/e2e/test_unit5a_selection.py"
       ],
       "configuration": [
        "data/upstream/world-bundle/lock.json",
@@ -509,7 +583,8 @@
        "apps/twin/frontend/vite.config.ts",
        "apps/impactweb/frontend/tsconfig.json",
        "apps/impactweb/frontend/package.json",
-       "apps/impactweb/frontend/vite.config.ts"
+       "apps/impactweb/frontend/vite.config.ts",
+       "pytest.ini"
       ],
       "requirements": [
        "data/upstream/world-bundle/README.md",
@@ -527,14 +602,46 @@
        "data/upstream/unit5a-v1/plant/equipment-master.json",
        "data/upstream/unit5a-bay/manifest.json",
        "data/upstream/unit5a-bay/bay.glb",
-       "data/upstream/unit5a-bay/bay.svg"
+       "data/upstream/unit5a-bay/bay.svg",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-01-rel.docx",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-02-plotly.html",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-03-xlsx.xlsx",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-04-deck.pptx",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-05-vtt.vtt",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-06-eml.eml",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-07-pdf.pdf",
+       "data/upstream/unit5a-v1/context/documents/art-u5a-08-otjson.json",
+       "data/upstream/unit5a-v1/context/documents/brief-api510-inspection-d5102-a5101-c5102.pdf",
+       "data/upstream/unit5a-v1/context/documents/email-02-k5101-dry-gas-seal-late-add.eml",
+       "data/upstream/unit5a-v1/context/documents/lookback-2025-unit5a-phase7.pdf",
+       "data/upstream/unit5a-v1/context/documents/memo-wm3-catalyst-eor-r5101-r5102.pdf",
+       "data/upstream/unit5a-v1/context/documents/minutes-drb-scope-challenge-tar5a.pdf",
+       "data/upstream/unit5a-v1/context/documents/report-e5101-exchanger-fouling-ep.pdf",
+       "data/upstream/unit5a-v1/context/evidence-items.json",
+       "data/upstream/unit5a-v1/context/timeline-crosswalk.json",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-001.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-002.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-003.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-004.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-005.xml"
       ],
       "generated": [
        "data/scenario/manifest.json",
        "data/scenario/scenario-config.json",
        "data/scenario/work-requests.json",
        "data/scenario/unstructured-manifest.json",
-       "data/scenario/documents/index.json"
+       "data/scenario/documents/index.json",
+       "data/scenario/answer-key.json",
+       "data/scenario/dexpi/510-PID-001.svg",
+       "data/scenario/dexpi/510-PID-002.svg",
+       "data/scenario/dexpi/510-PID-003.svg",
+       "data/scenario/dexpi/510-PID-004.svg",
+       "data/scenario/dexpi/510-PID-005.svg",
+       "data/scenario/isolation-envelopes.json",
+       "data/scenario/late-scope.json",
+       "data/scenario/matcher-ai-fixtures.json",
+       "data/scenario/plot-plan.json",
+       "data/scenario/side-questions-artifact.json"
       ],
       "dependencies": [
        "apps/twin/frontend/package-lock.json"
@@ -555,6 +662,7 @@
      "control_required": false,
      "inputs": {
       "implementation": [
+       "apps/twin/backend/twin/__init__.py",
        "apps/twin/backend/twin/world_bundle.py",
        "apps/twin/backend/twin/world_bundle_consumer.py",
        "apps/twin/backend/twin/unit5a_access.py",
@@ -615,7 +723,6 @@
        "jobs/scenario/plant_spec.py",
        "jobs/scenario/worklist.py",
        "jobs/scenario/schemas.py",
-       "scripts/open_world_bundle.py",
        "apps/twin/backend/twin/analyst_cypher.py",
        "apps/twin/backend/twin/planning_network.py",
        "apps/twin/backend/twin/schedule_simops.py",
@@ -657,7 +764,10 @@
        "apps/twin/backend/twin/question_log.py",
        "apps/twin/backend/twin/scope_comparison.py",
        "apps/twin/backend/twin/side_questions.py",
-       "apps/twin/backend/twin/synthetic_input.py"
+       "apps/twin/backend/twin/synthetic_input.py",
+       "jobs/scenario/__init__.py",
+       "jobs/scenario/dexpi_builder.py",
+       "jobs/scenario/shacl_export.py"
       ],
       "harness": [
        "tests/test_world_bundle.py",
@@ -684,14 +794,28 @@
        "data/upstream/unit5a-v1/plant/equipment-master.json",
        "data/upstream/unit5a-bay/manifest.json",
        "data/upstream/unit5a-bay/bay.glb",
-       "data/upstream/unit5a-bay/bay.svg"
+       "data/upstream/unit5a-bay/bay.svg",
+       "data/upstream/unit5a-v1/context/documents/minutes-drb-scope-challenge-tar5a.pdf",
+       "data/upstream/unit5a-v1/context/evidence-items.json",
+       "data/upstream/unit5a-v1/context/timeline-crosswalk.json",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-001.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-002.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-003.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-004.xml",
+       "data/upstream/unit5a-v1/plant/dexpi/510-PID-005.xml"
       ],
       "generated": [
        "data/scenario/manifest.json",
        "data/scenario/scenario-config.json",
        "data/scenario/work-requests.json",
        "data/scenario/unstructured-manifest.json",
-       "data/scenario/documents/index.json"
+       "data/scenario/documents/index.json",
+       "data/scenario/answer-key.json",
+       "data/scenario/isolation-envelopes.json",
+       "data/scenario/late-scope.json",
+       "data/scenario/matcher-ai-fixtures.json",
+       "data/scenario/plot-plan.json",
+       "data/scenario/side-questions-artifact.json"
       ]
      }
     }

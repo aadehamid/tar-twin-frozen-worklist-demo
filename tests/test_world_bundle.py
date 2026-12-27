@@ -79,6 +79,16 @@ class BothWaysTest(BundleCase):
         self.files[OT]["asset_streams"][0]["points"][-1]["published_at_utc"] = "2028-04-01T00:00:00.000000Z"
         self.refuse_both(self.publish(), "publication key")
 
+    def test_order_status_publication_key_is_exact_in_both_modes(self) -> None:
+        from world_bundle_example import planning_files
+
+        self.files = planning_files()
+        order = self.files[ERP]["purchase_orders"][0]
+        issued = order["status_published_at_utc"]
+        self.assertTrue(issued.endswith("Z"))
+        order["status_published_at_utc"] = issued[:-1] + ".000000Z"
+        self.refuse_both(self.publish(), "erp.json.*publication key")
+
     def test_one_changed_byte_is_refused(self) -> None:
         self.files[OTHER] = ["one", "two"]
         for name in (ECONOMICS, OTHER, consumer.VECTORS):
@@ -551,6 +561,44 @@ class BoundaryTest(BundleCase):
             example_app()
         self.assertFalse(settings.called, "external model settings requested")
 
+    def test_live_clients_require_a_configured_service_identity(self) -> None:
+        from twin.app import create_app
+
+        # Inspect constructor arguments on local doubles, without a sync or an export.
+        for setting in (None, "", "demo-twin-sync-token", "local-dev-twin-sync-token",
+                        "change-me-local-sync-token", "test-sync-service"):
+            env = {"PPC_OBSERVABLE_API_URL": "https://observable.invalid"}
+            if setting is not None:
+                env["TWIN_SYNC_TOKEN"] = setting
+            with (
+                self.subTest(setting=setting),
+                mock.patch.dict("os.environ", env, clear=True),
+                mock.patch("twin.app.ImpactWebClient") as impact,
+                mock.patch("twin.app.CmmsClient") as cmms,
+            ):
+                if setting == "test-sync-service":
+                    create_app(impactweb_url="https://impact.invalid")
+                    for client in (impact, cmms):
+                        self.assertEqual(client.call_args.kwargs["sync_token"], setting)
+                else:
+                    with self.assertRaisesRegex(ValueError, "TWIN_SYNC_TOKEN", msg="wrong service configuration"):
+                        create_app(impactweb_url="https://impact.invalid")
+                    impact.assert_not_called()
+                    cmms.assert_not_called()
+
+    def test_public_summary_counts_plant_topology_before_any_schedule_is_added(self) -> None:
+        from fastapi.testclient import TestClient
+        from world_bundle_example import example_app, planning_files
+
+        base = example_app(files=planning_files(), header={"principal_scope": {"tar_p6": []}})
+        issued = example_app(files=planning_files(), role="Planner")
+        self.assertFalse(base.state.schedule_client.graph_schedule())
+        self.assertTrue(issued.state.schedule_client.graph_schedule())
+        with TestClient(issued) as first, TestClient(base) as second:
+            path = "/api/v1/plant/summary"
+            counts = first.get(path).raise_for_status().json()
+            self.assertTrue(counts and counts == second.get(path).raise_for_status().json(), "role-dependent topology")
+
     def test_an_external_store_does_not_receive_the_schedule(self) -> None:
         from twin import neo4j_store
         from world_bundle_example import planning_app
@@ -590,6 +638,17 @@ class BoundaryTest(BundleCase):
         files[SCHEDULE]["activities"][0]["allowed_roles"] = ["Unassigned"]
         schedule = example_app(files=files).state.schedule_client
         self.assertTrue(schedule.bay_asset("bay.svg", "T-0") is None, "drawing used a partial issue")
+
+    def test_restricted_local_schedule_has_no_drawing(self) -> None:
+        from twin.app import create_app
+
+        with mock.patch.dict("os.environ", {"PPC_ROLE": "Contractor Reviewer"}, clear=True):
+            schedule = create_app().state.schedule_client
+        self.assertIsNone(schedule.world)
+        self.assertIsNotNone(schedule.bay_asset("bay.svg", "T-0"))
+        activity = schedule._v2_loader.schedule["activities"][0]
+        with mock.patch.dict(activity, {"allowed_roles": ["Planner"]}):
+            self.assertTrue(schedule.bay_asset("bay.svg", "T-0") is None, "drawing used a partial local issue")
 
     def test_both_servers_require_an_explicit_archive_request(self) -> None:
         from fastapi.testclient import TestClient

@@ -136,8 +136,8 @@ export function twinDocumentFileUrl(filename: string): string {
   return apiUrl(`/api/v1/documents/${encodeURIComponent(filename)}`);
 }
 
-export async function fetchSvgText(sheetNo: string): Promise<string> {
-  const resp = await fetch(apiUrl(`/api/v1/plant/sheets/${encodeURIComponent(sheetNo)}.svg`));
+export async function fetchSvgText(sheetNo: string, signal?: AbortSignal): Promise<string> {
+  const resp = await fetch(apiUrl(`/api/v1/plant/sheets/${encodeURIComponent(sheetNo)}.svg`), { signal });
   if (!resp.ok) throw new Error(`Unable to load P&ID sheet ${sheetNo}`);
   return await resp.text();
 }
@@ -205,9 +205,9 @@ export const twinApi = {
     apiFetch<FeaturedWalkthroughResponse>(
       `/api/v1/matching/featured-walkthrough?exercise_id=${encodeURIComponent(exerciseId)}`
     ),
-  labStep: (requestId: string, exerciseId = "EX-DEMO") =>
+  labStep: (requestId: string, exerciseId = "EX-DEMO", signal?: AbortSignal) =>
     apiFetch<LabStepResponse>(
-      `/api/v1/matching/lab/step/${encodeURIComponent(requestId)}?exercise_id=${encodeURIComponent(exerciseId)}`
+      `/api/v1/matching/lab/step/${encodeURIComponent(requestId)}?exercise_id=${encodeURIComponent(exerciseId)}`, { signal }
     ),
   labCompare: (exerciseId = "EX-DEMO") =>
     apiFetch<LabCompareResponse>(`/api/v1/matching/lab/compare?exercise_id=${encodeURIComponent(exerciseId)}`),
@@ -221,9 +221,9 @@ export const twinApi = {
     state: string;
     example_id?: string | null;
     use_live_ai: boolean;
-  }) =>
+  }, signal?: AbortSignal) =>
     apiFetch<SideQuestionsEvalResponse>("/api/v1/matching/side-questions/evaluate", {
-      method: "POST",
+      method: "POST", signal,
       body: payload,
     }),
 
@@ -289,14 +289,14 @@ export const twinApi = {
     apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
 
   exploreSuggestions: () => apiFetch<ExploreSuggestion[]>("/api/v1/explore/suggestions"),
-  exploreQuery: (query: string, exerciseId = "EX-DEMO", allowExternalAi = false) =>
+  exploreQuery: (query: string, exerciseId = "EX-DEMO", allowExternalAi = false, signal?: AbortSignal) =>
     apiFetch<ExploreResponse>("/api/v1/explore/query", {
-      method: "POST",
+      method: "POST", signal,
       body: { exercise_id: exerciseId, query, allow_external_ai: allowExternalAi },
     }),
-  adhocCypher: (question: string, exerciseId = "EX-DEMO", allowExternalAi = true, allowLocalFallback = true) =>
+  adhocCypher: (question: string, exerciseId = "EX-DEMO", allowExternalAi = true, allowLocalFallback = true, signal?: AbortSignal) =>
     apiFetch<AdhocCypherResponse>("/api/v1/explore/adhoc-cypher", {
-      method: "POST",
+      method: "POST", signal,
       body: {
         exercise_id: exerciseId,
         question,
@@ -312,9 +312,9 @@ export const twinApi = {
     node_count: number;
     edge_count: number;
     use_ai: boolean;
-  }) =>
+  }, signal?: AbortSignal) =>
     apiFetch<GraphExplainResponse>("/api/v1/graph/explain", {
-      method: "POST",
+      method: "POST", signal,
       body: payload,
     }),
 

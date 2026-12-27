@@ -171,14 +171,15 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
     fallbackNote: string | null;
     nonce: number;
   } | null>(null);
-  const [adhocLoading, setAdhocLoading] = useState<boolean>(false);
 
   // Native natural-language Explore bar state
   const [exploreQuery, setExploreQuery] = useState<string>("");
   const [exploreResult, setExploreResult] = useState<ExploreResponse | null>(null);
   const [exploreCollapsed, setExploreCollapsed] = useState<boolean>(false);
   const [exploreStartersOpen, setExploreStartersOpen] = useState<boolean>(false);
-  const [exploreLoading, setExploreLoading] = useState<boolean>(false);
+  const queryController = useRef<AbortController | null>(null);
+  const [pendingQuery, setPendingQuery] = useState<"explore" | "graph" | null>(null);
+  const adhocLoading = pendingQuery === "graph";
   const [exploreError, setExploreError] = useState<string | null>(null);
   const [adhocError, setAdhocError] = useState<string | null>(null);
 
@@ -222,7 +223,7 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
   const settled = ready && !authRefreshing;
   const canRead = settled && !needsMember && !bootError;
   // The KPI header offers sign-in to a guest who wants to raise a change request.
-  const showGuestKpis = settled && needsMember && view === "kpis";
+  const showGuestKpis = settled && !bootError && needsMember && view === "kpis";
   const visibleView = canRead || showGuestKpis ? view : null;
   const baseline = useRead(canRead ? JSON.stringify([exerciseKey, reportRevision]) : null,
     (signal) => twinApi.baseline(exerciseId, signal), scopeItems);
@@ -277,19 +278,20 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
     setBootError(null);
     (async () => {
       try {
-        const [member, list] = await Promise.all([
-          authMode === "exe" || mode.demo_open_access || token
-            ? twinApi.authMe(authMode === "exe" ? null : token, exerciseId)
-            : null,
-          twinApi.exercises().catch(() => [] as ExerciseSummary[]),
-        ]);
+        // A deleted event cannot answer auth/me. Keep the event selector available
+        // even when the current identity cannot open the selected exercise.
+        const list = await twinApi.exercises().catch(() => [] as ExerciseSummary[]);
         if (cancelled) return;
+        setExercises(list);
         const exercise = list.find((e) => e.id === exerciseId);
         if (list.length && !exercise) {
           setExerciseId(list[0].id, true);
           return;
         }
-        setExercises(list);
+        const member = authMode === "exe" || mode.demo_open_access || token
+          ? await twinApi.authMe(authMode === "exe" ? null : token, exerciseId)
+          : null;
+        if (cancelled) return;
         setAuthMember(member);
         if (mode.requires_membership && !member) return;
 
@@ -318,6 +320,7 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
     return () => {
       cancelled = true;
       mounted.current = false;
+      queryController.current?.abort();
     };
   }, [exerciseId, authMode, mode.demo_open_access, mode.requires_membership, refreshScopeData, token, actAsValue]);
 
@@ -374,12 +377,32 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
     restart();
   };
 
-  const handleExploreSubmit = async (q: string) => {
-    setExploreLoading(true);
+  // Both query forms can navigate the shared workspace. Only the latest
+  // request from this session may select equipment or open a different view.
+  function clearExploration() {
+    queryController.current?.abort();
+    setPendingQuery(null);
+    setExploreResult(null);
+    setExploreCollapsed(false);
     setExploreError(null);
+    setAdhocError(null);
+    setAdhocCypher(null);
+    setHighlightedTags([]);
+  }
+
+  function beginQuery(kind: "explore" | "graph") {
+    clearExploration();
+    queryController.current = new AbortController();
+    setPendingQuery(kind);
+    return queryController.current.signal;
+  }
+
+  const handleExploreSubmit = async (q: string) => {
+    const signal = beginQuery("explore");
     try {
       const exAi = Boolean(exercises.find((e) => e.id === exerciseId)?.allow_external_ai);
-      const res = await twinApi.exploreQuery(q, exerciseId, exAi);
+      const res = await twinApi.exploreQuery(q, exerciseId, exAi, signal);
+      if (signal.aborted) return;
       setExploreResult(res);
       setExploreCollapsed(false);
 
@@ -402,20 +425,19 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
         setView(hl.view as TwinView);
       }
     } catch (err) {
-      setExploreError(err instanceof Error ? err.message : String(err));
+      if (!signal.aborted) setExploreError(err instanceof Error ? err.message : String(err));
     } finally {
-      setExploreLoading(false);
+      if (!signal.aborted) setPendingQuery(null);
     }
   };
 
   const handleAdhocAiExplore = async (q: string, fromExploreBar = true) => {
-    setAdhocLoading(true);
-    setAdhocError(null);
-    if (fromExploreBar) setExploreError(null);
+    const signal = beginQuery("graph");
     try {
       const activeEx = exercises.find((e) => e.id === exerciseId);
       const exAi = activeEx ? Boolean(activeEx.allow_external_ai) : true;
-      const res = await twinApi.adhocCypher(q, exerciseId, exAi, true);
+      const res = await twinApi.adhocCypher(q, exerciseId, exAi, true, signal);
+      if (signal.aborted) return;
       if (!res.validated || !res.cypher) {
         const msg = res.rejected_reason ?? "Could not generate a validated read-only Cypher query for that question.";
         setAdhocError(msg);
@@ -433,11 +455,12 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
       setGraphOrigin("explore");
       setView("graph");
     } catch (err) {
+      if (signal.aborted) return;
       const msg = err instanceof Error ? err.message : String(err);
       setAdhocError(msg);
       if (fromExploreBar) setExploreError(msg);
     } finally {
-      setAdhocLoading(false);
+      if (!signal.aborted) setPendingQuery(null);
     }
   };
 
@@ -624,6 +647,7 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
           <button
             type="button"
             className="rail-util-btn"
+            disabled={!canRead}
             onClick={() => {
               setDocsInitTag("");
               setDocsInitReqId("");
@@ -654,7 +678,7 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
               onSubmit={handleExploreSubmit}
               onAdhocAiSubmit={(q) => {
                 if (ASK_TWIN_VIEWS.has(view)) {
-                  setExploreError(null);
+                  clearExploration();
                   setAskLaunch({ text: q, nonce: ++askNonceRef.current, view: view as AskTwinView });
                   navigate({ ask: true }, true);
                   return;
@@ -668,18 +692,13 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
                   : "Jump to Plant graph and translate English into read-only Cypher for the browser Relate WASM graph"
               }
               adhocLoading={ASK_TWIN_VIEWS.has(view) ? false : adhocLoading}
-              loading={exploreLoading}
+              loading={pendingQuery === "explore"}
               hasSuggestions={exploreSuggestions.length > 0}
               startersOpen={exploreStartersOpen}
               onToggleStarters={() => setExploreStartersOpen((v) => !v)}
               onCloseStarters={() => setExploreStartersOpen(false)}
               hasResult={Boolean(exploreResult)}
-              onClear={() => {
-                setExploreResult(null);
-                setExploreCollapsed(false);
-                setExploreError(null);
-                setHighlightedTags([]);
-              }}
+              onClear={clearExploration}
             />}
           </div>
 
@@ -736,6 +755,8 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
               <button type="button" className="btn-subtle" onClick={authMode === "local" ? handleSignOut : undefined}>
                 {authMember.full_name}
               </button>
+            ) : authMode === "local" && token && settled ? (
+              <button type="button" className="btn-subtle" onClick={handleSignOut}>Sign out</button>
             ) : authMode === "local" ? (
               <button type="button" className="btn-subtle" onClick={() => setLoginModalOpen(true)}>
                 Sign in
@@ -756,12 +777,7 @@ function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen
           collapsed={exploreCollapsed}
           onToggleCollapsed={() => setExploreCollapsed((c) => !c)}
           error={exploreError}
-          onClear={() => {
-            setExploreResult(null);
-            setExploreCollapsed(false);
-            setExploreError(null);
-            setHighlightedTags([]);
-          }}
+          onClear={clearExploration}
           onFollowUp={handleExploreFollowUp}
           onSelectRow={(row) => {
             handleExploreRowSelect(row);

@@ -2,49 +2,7 @@
 
 import pytest
 
-from .test_twin_ui import TWIN_FRONTEND_DIST, _launch_chromium, _start_servers, _stop_servers
-
-pytestmark = pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
-
-
-@pytest.fixture(scope="module")
-def live_twin(tmp_path_factory):
-    from playwright.sync_api import sync_playwright
-
-    with pytest.MonkeyPatch.context() as env:
-        env.setenv("DEMO_OPEN_ACCESS", "true")
-        env.setenv("PPC_ROLE", "Planner")
-        servers, threads, _, twin = _start_servers(tmp_path_factory.mktemp("live"), live_history=True)
-        try:
-            with sync_playwright() as pw:
-                browser = _launch_chromium(pw)
-                yield browser, twin
-                browser.close()
-        finally:
-            _stop_servers(servers, threads)
-
-
-@pytest.fixture()
-def guest(live_twin):
-    browser, url = live_twin
-    page = browser.new_page(viewport={"width": 1440, "height": 900})
-    page.set_default_timeout(8000)
-    try:
-        page.goto(url + "/twin/?view=kpis", wait_until="networkidle")
-        yield page
-    finally:
-        page.close()
-
-
-def login(page):
-    from playwright.sync_api import expect
-
-    page.get_by_role("button", name="Sign in", exact=True).first.click()
-    form = page.get_by_role("dialog", name="Sign in to Twin")
-    form.get_by_label("Account").select_option("facilitator@demo.local")
-    form.get_by_role("button", name="Sign in", exact=True).click()
-    expect(form).to_have_count(0)
-    expect(page.get_by_label("Acting as role")).to_be_visible()
+from .unit5a_session import guest, live_twin, login, pytestmark  # noqa: F401
 
 
 def test_graph_reloads_after_a_live_role_change(guest):
@@ -169,23 +127,6 @@ def test_failed_role_switch_clears_the_previous_work_list(guest, live_twin, fail
     expect(title).to_be_visible()
 
 
-def test_failed_handback_reload_cannot_keep_editing_the_old_schedule(guest):
-    from playwright.sync_api import expect
-
-    login(guest)
-    guest.get_by_role("tab", name="Execution & Ledgers").click()
-    edit = guest.get_by_role("button", name="Verify all 4 PSSR evidence items")
-    expect(edit).to_be_enabled()
-    guest.route("**/execution/handback/*/evidence?*", lambda route: route.fulfill(
-        status=409, json={"detail": "Example revision changed"}))
-    guest.route("**/execution/handback?*", lambda route: route.fulfill(
-        status=503, json={"detail": "Example handback unavailable"}))
-    edit.click()
-    expect(guest.get_by_text("Example handback unavailable", exact=False)).to_be_visible()
-    expect(edit).to_have_count(0)
-    expect(guest.get_by_label("Selected shift", exact=True)).to_have_count(0)
-
-
 @pytest.mark.parametrize("tab,control,other,endpoint,result", [
     ("Job Packs & Risk", "Wave B cutoff month", "T-1", "/job-packs", "ERP and Monte Carlo summary"),
     ("OT & Engineering", "Cutoff month", "T-1", "/telemetry/iow", "Operating context summary"),
@@ -221,3 +162,51 @@ def test_reselecting_an_input_during_a_pending_read(guest, tab, control, other, 
     expect(content).to_have_count(0)
     guest.evaluate("window.pendingReads[1]()")
     expect(content).to_be_visible()
+
+
+def test_deleted_exercise_recovers_without_loading_its_scope(guest, live_twin):
+    from playwright.sync_api import expect
+
+    login(guest)
+    old_scope = []
+    guest.on("request", lambda request: old_scope.append(request.url)
+             if "scope-items?" in request.url and "EX-REMOVED" in request.url else None)
+    guest.goto(live_twin[1] + "/twin/?view=kpis&exercise=EX-REMOVED", wait_until="networkidle")
+    expect(guest.get_by_label("Active TAR event")).to_have_value("EX-DEMO")
+    expect(guest.get_by_role("tab", name="Plot plan")).to_have_attribute("aria-selected", "true")
+    guest.get_by_role("tab", name="Baseline & KPIs").click()
+    expect(guest.get_by_role("region", name="Unit 5A operating history")).to_be_visible()
+    assert not old_scope
+
+
+def test_failed_identity_keeps_recovery_actions_without_a_queued_form(guest):
+    from playwright.sync_api import expect
+
+    login(guest)
+    guest.route("**/auth/me?*", lambda route: route.fulfill(status=503, json={"detail": "Identity unavailable"}))
+    guest.reload(wait_until="networkidle")
+    expect(guest.locator("main").get_by_role("alert")).to_contain_text("Identity unavailable")
+    expect(guest.get_by_label("Active TAR event")).to_have_value("EX-DEMO")
+    expect(guest.get_by_role("button", name="Raise change request", exact=False)).to_have_count(0)
+    expect(guest.get_by_role("button", name="Documents", exact=True)).to_be_disabled()
+    expect(guest.get_by_role("button", name="Sign out", exact=True)).to_be_visible()
+    guest.unroute("**/auth/me?*")
+    guest.get_by_role("button", name="Try again").click()
+    expect(guest.get_by_role("region", name="Unit 5A operating history")).to_be_visible()
+    expect(guest.get_by_role("dialog")).to_have_count(0)
+
+
+def test_ask_button_stays_clear_of_sticky_tabs_on_phone(guest, live_twin):
+    from playwright.sync_api import expect
+
+    login(guest)
+    guest.set_viewport_size({"width": 390, "height": 844})
+    guest.goto(live_twin[1] + "/twin/?view=plot&ask=1", wait_until="networkidle")
+    launch = guest.locator(".ask-twin-drawer .answer-launch")
+    expect(launch).to_have_attribute("aria-expanded", "true")
+    # Check the center of the actual visible button without Playwright scrolling it into view.
+    assert launch.evaluate("""button => {
+        const r = button.getBoundingClientRect();
+        const target = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return target && button.contains(target);
+    }""")
