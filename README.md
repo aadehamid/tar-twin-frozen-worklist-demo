@@ -10,7 +10,7 @@ In **Shift**, move from 24 to 25 and open **3D bay**. The schedule counts planne
 
 Open **Ask the Twin** under the equipment name to question the selected scope, shift or work pack. Try “Which jobs still need the scaffold?” and **Show sources**. Use **Brief the turnaround manager** to review all three together. To test the schedule, open **Shift**, expand **Crews and dependencies** and ask “What if ACT-5A-140 slips by 2 shifts?” Compare it with the same delay to ACT-5A-100. One runs past a permit. The other also moves handback. Neither trial edits the issued plan.
 
-PPC publishes the planning data and optional exchanger study. The Twin verifies their separate access receipts. The browser loads the model on demand, with a matching elevation for WebGL fallback. Live readers need the activity calendar for a shift-specific forecast. A compact schedule lacking this assignment cannot support the forecast. The bay is available only for the pinned offline issue and supplies no clearance or release.
+PPC publishes the planning data and optional exchanger study. The Twin verifies their separate access receipts. The browser loads the model on demand, with a matching elevation for WebGL fallback. Live readers need the activity calendar for a shift-specific forecast. A compact schedule lacking this assignment cannot support the forecast. The bay requires the complete authorized schedule and equipment shown in the pinned study. These can come from the local planning issue or either verified bundle transport. A live row service cannot supply the study. The drawing gives no clearance or release.
 
 ## What the demo shows
 

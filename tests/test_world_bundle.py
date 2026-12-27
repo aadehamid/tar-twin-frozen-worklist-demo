@@ -442,10 +442,34 @@ class StartTest(BundleCase):
             application = app.create_app(impactweb_client=Identity(), auth_mode="local", jwt_secret="")
         with TestClient(application) as client:
             self.assertFalse(client.get("/api/v1/auth/mode").json()["demo_open_access"], "anonymous live access")
+            visitor = {"Authorization": "Bearer example-visitor"}
             for route in ("value", "process-basis", "telemetry/iow", "kpis", "debrief", "plant/snapshot",
-                          "graph/export.cypher", "change-requests/prefill?tag=R-5102", "plant/equipment/R-5102/context"):
+                          "graph/export.cypher", "change-requests/prefill?tag=R-5102", "plant/equipment/R-5102/context",
+                          "plant/equipment/R-5102/impact", "isolation/verify/R-5102", "baseline", "scope-items",
+                          "scope-items/WR-5A-0147", "matching/summary", "matching/review-queue", "clusters",
+                          "matching/featured-walkthrough", "matching/lab/step/WR-5A-0147", "matching/lab/compare",
+                          "matching/side-questions", "cut-line/runs"):
                 with self.subTest(route=route):
-                    self.assertEqual(client.get("/api/v1/" + route).status_code, 401)
+                    path = "/api/v1/" + route
+                    self.assertEqual(client.get(path).status_code, 401, route)
+                    other = "&" if "?" in route else "?"
+                    self.assertEqual(client.get(path + other + "exercise_id=EX-OTHER", headers=visitor).status_code, 403, route)
+            for route, body in (
+                ("sync", None), ("graph/explain", {"target_id": "R-5102"}),
+                ("matching/side-questions/evaluate", {"state": "example"}),
+                ("explore/adhoc-cypher", {"question": "Show the equipment"}),
+                ("explore/query", {"query": "Show the equipment"}), ("cut-line/evaluate", {"budget_usd": 1}),
+            ):
+                with self.subTest(post=route):
+                    path = "/api/v1/" + route
+                    self.assertEqual(client.post(path, json=body).status_code, 401, route)
+                    if body is None:
+                        other = client.post(path, params={"exercise_id": "EX-OTHER"}, headers=visitor)
+                    else:
+                        other = client.post(path, json=dict(body, exercise_id="EX-OTHER"), headers=visitor)
+                    self.assertEqual(other.status_code, 403, route)
+            self.assertEqual(client.get("/api/v1/baseline", headers=visitor).status_code, 200)
+            self.assertEqual(client.get("/api/v1/scope-items", headers=visitor).status_code, 200)
             url = "/api/v1/process-basis?as_of_month=T-7"
             self.assertEqual(client.get(url, headers={"Authorization": f"Bearer {TOKEN}"}).status_code, 401)
             answer = client.get(url, headers={"Authorization": "Bearer example-visitor"})
@@ -536,6 +560,36 @@ class BoundaryTest(BundleCase):
         self.assertIsNone(application.state.schedule_4_2_error)
         self.assertTrue(application.state.schedule_client.get_schedule_and_simops()["schedule_available"])
         self.assertFalse(store.return_value.project_schedule_4_2.called, "external schedule write")
+
+    def test_cache_keys_depend_on_the_originating_application(self) -> None:
+        from twin.analyst_cypher import default_cache_key
+        from twin.analyst_sources import Evidence
+        from twin.planning_evidence import PlanningQuestion
+        from world_bundle_example import example_app
+
+        question = PlanningQuestion(panel="scope", as_of_month="T-7")
+
+        def key():
+            return default_cache_key(Evidence(example_app().state, question, [], {}))
+
+        self.assertTrue(key() != key(), "shared analytical graph")
+
+    def test_graph_needs_the_schedule_review(self) -> None:
+        from world_bundle_example import example_app, planning_files
+
+        files = planning_files()
+        files[SCHEDULE]["shift_reviews"] = []
+        schedule = example_app(files=files).state.schedule_client
+        self.assertFalse(schedule.get_schedule_and_simops()["schedule_available"])
+        self.assertTrue(schedule.graph_schedule() is None, "graph used an unreviewed plan")
+
+    def test_restricted_schedule_has_no_drawing(self) -> None:
+        from world_bundle_example import example_app, planning_files
+
+        files = planning_files()
+        files[SCHEDULE]["activities"][0]["allowed_roles"] = ["Unassigned"]
+        schedule = example_app(files=files).state.schedule_client
+        self.assertTrue(schedule.bay_asset("bay.svg", "T-0") is None, "drawing used a partial issue")
 
     def test_both_servers_require_an_explicit_archive_request(self) -> None:
         from fastapi.testclient import TestClient

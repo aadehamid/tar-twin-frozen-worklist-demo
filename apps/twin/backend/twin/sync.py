@@ -136,6 +136,7 @@ class SyncEngine:
         *,
         plant_store: Any,
         scenario_dir: Path,
+        asset_keys: dict[str, str] | None = None,
         impactweb_client: ImpactWebClient | None = None,
         cmms_client: CmmsClient | None = None,
         ai_config: AiClientConfig | None = None,
@@ -143,6 +144,7 @@ class SyncEngine:
         match_rate_gate: float = 0.95,
     ):
         self.plant_store = plant_store
+        self.asset_keys = asset_keys
         self.scenario_dir = scenario_dir
         self.ppc: ObservableClient | None = None
         self.impactweb_client = impactweb_client
@@ -280,12 +282,12 @@ class SyncEngine:
             state.exercise_id, nodes, rels, sync_snapshot=self._serialize_state(state)
         )
 
-    def scope_graph(self, exercise_id: str, assets: dict[str, str]) -> tuple[list[dict], list[dict]]:
+    def scope_graph(self, exercise_id: str) -> tuple[list[dict], list[dict]]:
         """Combine the current exercise with a local schedule without copying either to another store."""
         with self._locks[exercise_id]:
-            return self._scope_graph(self._get_state(exercise_id), assets)
+            return self._scope_graph(self._get_state(exercise_id))
 
-    def _scope_graph(self, state: ExerciseSyncState, assets: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
+    def _scope_graph(self, state: ExerciseSyncState) -> tuple[list[dict], list[dict]]:
         scope_nodes: list[dict[str, Any]] = []
         scope_rels: list[dict[str, Any]] = []
         ex = state.exercise_id
@@ -320,7 +322,7 @@ class SyncEngine:
             )
             if it["match_status"] == "accepted" and it["resolved_tag"]:
                 tag = it["resolved_tag"]
-                target_key = assets.get(tag) if assets is not None else self._asset_key_for_tag(tag)
+                target_key = self._asset_key_for_tag(tag)
                 if target_key:
                     scope_rels.append(
                         {
@@ -337,6 +339,10 @@ class SyncEngine:
         return scope_nodes, scope_rels
 
     def _asset_key_for_tag(self, tag: str) -> str | None:
+        # Exports and subsequent writes must resolve the same plant assets even
+        # before matching is available after a restart.
+        if self.asset_keys is not None:
+            return self.asset_keys.get(tag)
         if self.plant_store.get_equipment(tag) is not None:
             return f"eq:{tag}"
         cmms = self._pipeline.cmms_by_tag.get(tag) if self._pipeline else None

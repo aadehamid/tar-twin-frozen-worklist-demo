@@ -1,15 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { basisLabel, dailyMargin, money, operatingMonths as MONTHS, reading } from "../operatingHistory";
 import { twinApi } from "../api";
-import type {
-  CutLineOptimizeResponse,
-  HandbackListResponse,
-  HandbackRecord,
-  LifecycleLedgersResponse,
-  ScheduleSimopsResponse,
-  ShadowScopeResponse,
-} from "../types";
-import { activeAt, shiftWindow } from "../decisionData";
+import type { HandbackRecord } from "../types";
+import { activeAt, shiftWindow, useEditableRead } from "../decisionData";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface ExecutionLedgersViewProps {
@@ -28,15 +21,8 @@ function fmtUsd(val: number): string {
 
 export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, exerciseId, token, theme }: ExecutionLedgersViewProps) {
   const [budgetCapUsd, setBudgetCapUsd] = useState<number>(3_500_000);
-  const [schedState, setSchedState] = useState<{ key: string; data: ScheduleSimopsResponse } | null>(null);
-  const [optState, setOptState] = useState<{ key: string; data: CutLineOptimizeResponse } | null>(null);
-  const [shadowState, setShadowState] = useState<{ key: string; data: ShadowScopeResponse } | null>(null);
-  const [handbackState, setHandbackState] = useState<{ key: string; data: HandbackListResponse } | null>(null);
-  const [ledgerState, setLedgerState] = useState<{ key: string; data: LifecycleLedgersResponse } | null>(null);
-
-  const [loading, setLoading] = useState<boolean>(true);
   const [savingHandback, setSavingHandback] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const [selectedEnvId, setSelectedEnvId] = useState<string>("ENV-510-02");
@@ -47,175 +33,105 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
   const [authorityNote, setAuthorityNote] = useState<string>("");
 
   const reqKey = JSON.stringify([exerciseId, asOfMonth, budgetCapUsd]);
-  const reqKeyRef = useRef<string>(reqKey);
-  const genRef = useRef<number>(0);
-  const mutationIdRef = useRef<number>(0);
-
-  useEffect(() => {
-    reqKeyRef.current = reqKey;
-    genRef.current += 1;
-  }, [reqKey]);
-
-  const loadAll = useCallback(async () => {
-    const targetKey = reqKey;
-    const gen = ++genRef.current;
-    const isHistorical = asOfMonth !== "T-0";
-    setLoading(true);
-    setError(null);
-    try {
-      const [sc, op, sh, lg, hb] = await Promise.all([
-        twinApi.scheduleSimops(asOfMonth, exerciseId, token),
-        twinApi.optimizeScheduleCutline(
-          { max_direct_budget_usd: budgetCapUsd, max_duration_days: 28, as_of_month: asOfMonth },
-          exerciseId,
-          token,
-        ),
-        twinApi.shadowScope(asOfMonth, exerciseId, token),
-        twinApi.lifecycleLedgers(asOfMonth, exerciseId, token),
-        isHistorical ? Promise.resolve(null) : twinApi.handbackList(exerciseId, token),
-      ]);
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      setSchedState({ key: targetKey, data: sc });
-      setOptState({ key: targetKey, data: op });
-      setShadowState({ key: targetKey, data: sh });
-      setLedgerState({ key: targetKey, data: lg });
-      setHandbackState(hb ? { key: targetKey, data: hb } : null);
-      setLoading(false);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      setLoading(false);
-      setError(err instanceof Error ? err.message : "Failed to load Wave C execution and lifecycle ledgers");
-    }
-  }, [asOfMonth, budgetCapUsd, exerciseId, token, reqKey]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  const syncedSched = schedState && schedState.key === reqKey ? schedState.data : null;
-  const syncedOpt = optState && optState.key === reqKey ? optState.data : null;
-  const syncedShadow = shadowState && shadowState.key === reqKey ? shadowState.data : null;
-  const syncedHandback = handbackState && handbackState.key === reqKey ? handbackState.data : null;
-  const syncedLedger = ledgerState && ledgerState.key === reqKey ? ledgerState.data : null;
   const isHistoricalReadOnly = asOfMonth !== "T-0";
+  const plan = useEditableRead(reqKey, async (signal) => {
+    const [schedule, options, shadow, ledger, handback] = await Promise.all([
+      twinApi.scheduleSimops(asOfMonth, exerciseId, token, signal),
+      twinApi.optimizeScheduleCutline(
+        { max_direct_budget_usd: budgetCapUsd, max_duration_days: 28, as_of_month: asOfMonth },
+        exerciseId, token, signal,
+      ),
+      twinApi.shadowScope(asOfMonth, exerciseId, token, signal),
+      twinApi.lifecycleLedgers(asOfMonth, exerciseId, token, signal),
+      isHistoricalReadOnly ? null : twinApi.handbackList(exerciseId, token, signal),
+    ]);
+    return { schedule, options, shadow, ledger, handback };
+  });
+  const { schedule: syncedSched, options: syncedOpt, shadow: syncedShadow, ledger: syncedLedger,
+          handback: syncedHandback } = plan.data ?? {};
+  useEffect(() => {
+    setSavingHandback(false);
+    setSaveError(null);
+    setActionMsg(null);
+  }, [reqKey]);
 
   const selectedHandback: HandbackRecord | null = useMemo(() => {
     if (!syncedHandback) return null;
     return syncedHandback.records.find((r) => r.envelope_id === selectedEnvId) || syncedHandback.records[0] || null;
   }, [syncedHandback, selectedEnvId]);
 
-  function applyUpdatedHandback(targetKey: string, updated: HandbackRecord) {
-    setHandbackState((prev) => {
-      if (!prev || prev.key !== targetKey) return prev;
-      return {
-        ...prev,
-        data: {
-          ...prev.data,
-          records: prev.data.records.map((r) => (r.envelope_id === updated.envelope_id ? updated : r)),
-        },
-      };
-    });
-  }
-
-  async function handleSubmitEvidence(rec: HandbackRecord) {
-    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
-    const targetKey = reqKey;
-    const gen = ++genRef.current;
-    const mutId = ++mutationIdRef.current;
+  async function saveHandback(save: () => Promise<HandbackRecord>) {
+    const current = plan.beginEdit();
     setSavingHandback(true);
-    setError(null);
+    setSaveError(null);
     setActionMsg(null);
     try {
-      const updated = await twinApi.updateHandbackEvidence(
-        rec.envelope_id,
-        {
-          expected_revision: rec.revision,
-          expected_epoch: syncedHandback.exercise_epoch,
-          mechanical_completion_verified: true,
-          mechanical_completion_ref: mcRef.trim(),
-          punchlist_category_a_closed: true,
-          punchlist_ref: punchlistRef.trim(),
-          blinds_removed_verified: true,
-          blind_log_ref: blindLogRef.trim(),
-          moc_closures_verified: true,
-          moc_closure_ref: mocClosureRef.trim(),
-          notes: authorityNote.trim(),
-        },
-        exerciseId,
-        token,
-      );
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      applyUpdatedHandback(targetKey, updated);
+      const updated = await save();
+      if (!current()) return;
+      plan.update((previous) => {
+        const list = previous.handback;
+        if (!list) return previous;
+        const records = list.records.map((r) => r.envelope_id === updated.envelope_id ? updated : r);
+        return { ...previous, handback: { ...list, records } };
+      });
       setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey) return;
-      setError(err instanceof Error ? err.message : "Failed to submit PSSR evidence");
-      void loadAll();
+    } catch (err) {
+      if (!current()) return;
+      setSaveError(err instanceof Error ? err.message : "Unable to save handback evidence");
+      plan.retry();
     } finally {
-      if (mutationIdRef.current === mutId) setSavingHandback(false);
+      if (current()) setSavingHandback(false);
     }
   }
 
-  async function handleAcceptHandback(rec: HandbackRecord) {
+  function handleSubmitEvidence(rec: HandbackRecord) {
     if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
-    const targetKey = reqKey;
-    const gen = ++genRef.current;
-    const mutId = ++mutationIdRef.current;
-    setSavingHandback(true);
-    setError(null);
-    setActionMsg(null);
-    try {
-      const updated = await twinApi.acceptHandback(
-        rec.envelope_id,
-        {
-          expected_revision: rec.revision,
-          expected_epoch: syncedHandback.exercise_epoch,
-          acceptance_note: authorityNote.trim() || "Operations field walkdown complete.",
-        },
-        exerciseId,
-        token,
-      );
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      applyUpdatedHandback(targetKey, updated);
-      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey) return;
-      setError(err instanceof Error ? err.message : "Failed to record Operations Authority acceptance");
-      void loadAll();
-    } finally {
-      if (mutationIdRef.current === mutId) setSavingHandback(false);
-    }
+    return saveHandback(() => twinApi.updateHandbackEvidence(
+      rec.envelope_id,
+      {
+        expected_revision: rec.revision,
+        expected_epoch: syncedHandback.exercise_epoch,
+        mechanical_completion_verified: true,
+        mechanical_completion_ref: mcRef.trim(),
+        punchlist_category_a_closed: true,
+        punchlist_ref: punchlistRef.trim(),
+        blinds_removed_verified: true,
+        blind_log_ref: blindLogRef.trim(),
+        moc_closures_verified: true,
+        moc_closure_ref: mocClosureRef.trim(),
+        notes: authorityNote.trim(),
+      },
+      exerciseId,
+      token,
+    ));
   }
 
-  async function handleRevokeHandback(rec: HandbackRecord) {
+  function handleAcceptHandback(rec: HandbackRecord) {
     if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
-    const targetKey = reqKey;
-    const gen = ++genRef.current;
-    const mutId = ++mutationIdRef.current;
-    setSavingHandback(true);
-    setError(null);
-    setActionMsg(null);
-    try {
-      const updated = await twinApi.revokeHandback(
-        rec.envelope_id,
-        {
-          expected_revision: rec.revision,
-          expected_epoch: syncedHandback.exercise_epoch,
-          revocation_reason: authorityNote.trim() || "Re-opened for additional PSSR field verification.",
-        },
-        exerciseId,
-        token,
-      );
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      applyUpdatedHandback(targetKey, updated);
-      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey) return;
-      setError(err instanceof Error ? err.message : "Failed to revoke Operations handback acceptance");
-      void loadAll();
-    } finally {
-      if (mutationIdRef.current === mutId) setSavingHandback(false);
-    }
+    return saveHandback(() => twinApi.acceptHandback(
+      rec.envelope_id,
+      {
+        expected_revision: rec.revision,
+        expected_epoch: syncedHandback.exercise_epoch,
+        acceptance_note: authorityNote.trim() || "Operations field walkdown complete.",
+      },
+      exerciseId,
+      token,
+    ));
+  }
+
+  function handleRevokeHandback(rec: HandbackRecord) {
+    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
+    return saveHandback(() => twinApi.revokeHandback(
+      rec.envelope_id,
+      {
+        expected_revision: rec.revision,
+        expected_epoch: syncedHandback.exercise_epoch,
+        revocation_reason: authorityNote.trim() || "Re-opened for additional PSSR field verification.",
+      },
+      exerciseId,
+      token,
+    ));
   }
 
   const palette = useMemo(
@@ -342,13 +258,12 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
           Historical replay ({asOfMonth}) is read-only to preserve INFO-001 cutoff invariance. Switch to T-0 to update PSSR handback evidence.
         </div>
       )}
-      {error && (
-        <div className="notice err" role="alert">
-          {error}
-        </div>
-      )}
+      {saveError && <div className="notice err" role="alert">{saveError}</div>}
+      {plan.error && <div className="notice err" role="alert">
+        {plan.error} <button className="btn-subtle" onClick={plan.retry}>Try again</button>
+      </div>}
       {actionMsg && <div className="wave-a-advisory-box">{actionMsg}</div>}
-      {loading && !syncedSched && <div className="wave-a-panel">Loading Unit 5A schedule, SIMOPS, and lifecycle ledgers...</div>}
+      {plan.loading && <div className="wave-a-panel">Loading Unit 5A schedule, SIMOPS, and lifecycle ledgers...</div>}
 
       {syncedSched && syncedOpt && syncedShadow && syncedLedger && (
         <>

@@ -334,15 +334,16 @@ export const twinApi = {
       body: payload,
       token,
     }),
-  telemetryIow: (asOfMonth: string, exerciseId: string, equipmentTag?: string) => {
+  telemetryIow: (asOfMonth: string, exerciseId: string, equipmentTag?: string, signal?: AbortSignal) => {
     const qs = new URLSearchParams({ as_of_month: asOfMonth, exercise_id: exerciseId });
     if (equipmentTag) qs.set("equipment_tag", equipmentTag);
-    return apiFetch<TelemetryIowResponse>(`/api/v1/telemetry/iow?${qs.toString()}`);
+    return apiFetch<TelemetryIowResponse>(`/api/v1/telemetry/iow?${qs.toString()}`, { signal });
   },
-  verifyIsolation: (equipmentTag: string, workType?: string) => {
-    const qs = workType ? `?work_type=${encodeURIComponent(workType)}` : "";
+  verifyIsolation: (equipmentTag: string, exerciseId: string, workType?: string, signal?: AbortSignal) => {
+    const qs = new URLSearchParams({ exercise_id: exerciseId });
+    if (workType) qs.set("work_type", workType);
     return apiFetch<IsolationVerifyResponse>(
-      `/api/v1/isolation/verify/${encodeURIComponent(equipmentTag)}${qs}`,
+      `/api/v1/isolation/verify/${encodeURIComponent(equipmentTag)}?${qs}`, { signal },
     );
   },
   assessEngineering: (exerciseId: string, payload: {
@@ -355,10 +356,11 @@ export const twinApi = {
     changes_operating_envelope?: boolean | null;
     temporary_repair_extension?: boolean | null;
     as_of_month: string;
-  }) =>
+  }, signal?: AbortSignal) =>
     apiFetch<EngineeringAssessResponse>(`/api/v1/engineering/assess?exercise_id=${encodeURIComponent(exerciseId)}`, {
       method: "POST",
       body: payload,
+      signal,
     }),
   jobPacks: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<JobPacksResponse>(
@@ -404,15 +406,15 @@ export const twinApi = {
       `/api/v1/job-packs/${encodeURIComponent(packageId)}/contractor-review?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
       { method: "POST", body: payload, token },
     ),
-  discoveryRisk: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  discoveryRisk: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<DiscoveryRiskResponse>(
       `/api/v1/discovery/risk?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
-  discoveryCases: (exerciseId = "EX-DEMO", token?: string | null) =>
+  discoveryCases: (exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<{ unit_id: string; exercise_id: string; exercise_epoch: number; cases: DiscoveryCaseRecord[] }>(
       `/api/v1/discovery/cases?exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
   logDiscoveryCase: (
     payload: {
@@ -441,20 +443,21 @@ export const twinApi = {
     payload: { max_direct_budget_usd: number; max_duration_days?: number; as_of_month: string },
     exerciseId = "EX-DEMO",
     token?: string | null,
+    signal?: AbortSignal,
   ) =>
     apiFetch<CutLineOptimizeResponse>(
       `/api/v1/schedule/cutline-optimize?exercise_id=${encodeURIComponent(exerciseId)}`,
-      { method: "POST", body: payload, token },
+      { method: "POST", body: payload, token, signal },
     ),
-  shadowScope: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  shadowScope: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<ShadowScopeResponse>(
       `/api/v1/execution/shadow-scope?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
-  handbackList: (exerciseId = "EX-DEMO", token?: string | null) =>
+  handbackList: (exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<HandbackListResponse>(
       `/api/v1/execution/handback?exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
   updateHandbackEvidence: (
     envelopeId: string,
@@ -506,9 +509,9 @@ export const twinApi = {
       `/api/v1/execution/handback/${encodeURIComponent(envelopeId)}/revoke?exercise_id=${encodeURIComponent(exerciseId)}`,
       { method: "POST", body: payload, token },
     ),
-  lifecycleLedgers: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  lifecycleLedgers: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<LifecycleLedgersResponse>(
       `/api/v1/ledgers/lifecycle?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
 };

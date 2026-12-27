@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from twin.observable import HEADER_FIELDS
 from twin.unit5a_cpm import projection, solve
 from twin.unit5a_network_access import read_offline_network
 
@@ -21,6 +20,9 @@ def verified_network(upstream: Path, role: str, cutoff: datetime) -> dict:
 
 def matches_issue(schedule: dict, header: dict, rows: dict) -> bool:
     """Both the network and the drawing illustrate one complete dated schedule."""
+    # The standalone archive verifier imports verified_network without the HTTP client.
+    from twin.observable import HEADER_FIELDS
+
     if not header or header != {k: schedule[k] for k in HEADER_FIELDS if k in schedule}:
         return False
     if any(rows[k] != schedule[k] for k in ("permits", "logistics_objects", "shift_reviews")):

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { operatingMonths as MONTHS } from "../operatingHistory";
 import { twinApi } from "../api";
-import type { DiscoveryCaseRecord, DiscoveryRiskResponse, JobPacksResponse, WorkPackageRecord } from "../types";
+import type { WorkPackageRecord } from "../types";
 import { OrderSources } from "./OrderSources";
-import { useRead } from "../decisionData";
+import { useEditableRead, useRead } from "../decisionData";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface JobPacksRiskViewProps {
@@ -44,58 +44,19 @@ function useDraft<T extends object>(key: string, initial: T) {
 }
 
 export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedTag, shift, exerciseId, token, theme, onSelectTag }: JobPacksRiskViewProps) {
-  const [jobPacksState, setJobPacksState] = useState<{ key: string; data: JobPacksResponse } | null>(null);
-  const [riskState, setRiskState] = useState<{ key: string; data: DiscoveryRiskResponse } | null>(null);
-  const [execCasesState, setExecCasesState] = useState<{ key: string; cases: DiscoveryCaseRecord[] } | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ key: string; text: string; failed: boolean } | null>(null);
 
-  const reqKey = `${exerciseId}:${asOfMonth}`;
-  const reqKeyRef = useRef<string>(reqKey);
-  const requestGenRef = useRef<number>(0);
-
-  useEffect(() => {
-    reqKeyRef.current = reqKey;
-    requestGenRef.current += 1;
-  }, [reqKey]);
-
-  const loadAll = useCallback(async () => {
-    const targetKey = `${exerciseId}:${asOfMonth}`;
-    const gen = ++requestGenRef.current;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [jp, dr, ec] = await Promise.all([
-        twinApi.jobPacks(asOfMonth, exerciseId, token),
-        twinApi.discoveryRisk(asOfMonth, exerciseId, token),
-        asOfMonth === "T-0"
-          ? twinApi.discoveryCases(exerciseId, token)
-          : Promise.resolve({ unit_id: "5A", exercise_id: exerciseId, exercise_epoch: 1, cases: [] }),
-      ]);
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      setJobPacksState({ key: targetKey, data: jp });
-      setRiskState({ key: targetKey, data: dr });
-      setExecCasesState({ key: targetKey, cases: ec.cases });
-      setLoading(false);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      setJobPacksState(null);
-      setRiskState(null);
-      setExecCasesState(null);
-      setLoading(false);
-      setLoadError(err instanceof Error ? err.message : "Failed to load Wave B job packs and discovery risk");
-    }
-  }, [asOfMonth, exerciseId, token]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  const syncedJobPacks = jobPacksState && jobPacksState.key === reqKey ? jobPacksState.data : null;
-  const syncedRisk = riskState && riskState.key === reqKey ? riskState.data : null;
-  const syncedExecCases = execCasesState && execCasesState.key === reqKey ? execCasesState.cases : [];
+  const reqKey = JSON.stringify([exerciseId, asOfMonth]);
   const isHistoricalReadOnly = asOfMonth !== "T-0";
+  const plan = useEditableRead(reqKey, async (signal) => {
+    const [packs, risk, discovery] = await Promise.all([
+      twinApi.jobPacks(asOfMonth, exerciseId, token, signal),
+      twinApi.discoveryRisk(asOfMonth, exerciseId, token, signal),
+      isHistoricalReadOnly ? null : twinApi.discoveryCases(exerciseId, token, signal),
+    ]);
+    return { packs, risk, cases: discovery?.cases ?? [] };
+  });
+  const { packs: syncedJobPacks, risk: syncedRisk, cases: syncedExecCases = [] } = plan.data ?? {};
 
   const selectedPkg: WorkPackageRecord | null = useMemo(() => {
     if (!syncedJobPacks) return null;
@@ -140,24 +101,17 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   const canLogCase = !isHistoricalReadOnly && caseSummary.trim().length >= 5 && caseTag.trim() !== ""
     && caseHours !== "" && caseCost !== "" && syncedRisk?.valid_api_579_parts.includes(caseApiPart);
 
-  function replacePackageIfCurrent(targetKey: string, gen: number, updated: WorkPackageRecord) {
-    if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-    setJobPacksState((prev) => {
-      if (!prev || prev.key !== targetKey) return prev;
-      return {
-        ...prev,
-        data: {
-          ...prev.data,
-          packages: prev.data.packages.map((p) => (p.package_id === updated.package_id ? updated : p)),
-        },
-      };
+  function replacePackage(updated: WorkPackageRecord) {
+    plan.update((previous) => {
+      const packs = previous.packs;
+      const packages = packs.packages.map((p) => p.package_id === updated.package_id ? updated : p);
+      return { ...previous, packs: { ...packs, packages } };
     });
   }
 
   async function handleSimulateScopeEdit() {
     if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
+    const current = plan.beginEdit();
     setNotice(null);
     try {
       const updated = await twinApi.recordJobPackScopeEdit(
@@ -170,23 +124,22 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
         exerciseId,
         token,
       );
-      replacePackageIfCurrent(targetKey, gen, updated);
-      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
+      if (current()) {
+        replacePackage(updated);
         showMessage(
           `Recorded scope edit on ${selectedPkg.package_id}; revision ${updated.current_revision?.revision_id ?? "current"} is now stale.`,
         );
       }
     } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      if (!current()) return;
       showMessage(err instanceof Error ? err.message : "Failed to record scope edit", true);
-      void loadAll();
+      plan.retry();
     }
   }
 
   async function handleIssueRevision() {
     if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
+    const current = plan.beginEdit();
     setNotice(null);
     try {
       const updated = await twinApi.createJobPackRevision(
@@ -200,16 +153,16 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
         exerciseId,
         token,
       );
-      replacePackageIfCurrent(targetKey, gen, updated);
-      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
+      if (current()) {
+        replacePackage(updated);
         showMessage(
           `Issued immutable ${updated.current_revision?.revision_id ?? "new revision"} for ${selectedTag}. The previous revision is archived.`,
         );
       }
     } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      if (!current()) return;
       showMessage(err instanceof Error ? err.message : "Failed to issue new revision", true);
-      void loadAll();
+      plan.retry();
     }
   }
 
@@ -218,8 +171,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
     if (!selectedPkg || !selectedPkg.current_revision || !syncedJobPacks || isHistoricalReadOnly) return;
     if (outside && contractorAction === "acknowledge_revision") return;
     if (!contractorId || contractorNote.trim().length < 3) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
+    const current = plan.beginEdit();
     setNotice(null);
     try {
       const updated = await twinApi.addContractorReview(
@@ -235,23 +187,22 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
         exerciseId,
         token,
       );
-      replacePackageIfCurrent(targetKey, gen, updated);
-      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
+      if (current()) {
+        replacePackage(updated);
         savedReview();
         showMessage(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
       }
     } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      if (!current()) return;
       showMessage(err instanceof Error ? err.message : "Failed to submit contractor review", true);
-      void loadAll();
+      plan.retry();
     }
   }
 
   async function handleLogDiscoveryCase(e: React.FormEvent) {
     e.preventDefault();
     if (!syncedRisk || !canLogCase) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
+    const current = plan.beginEdit();
     setNotice(null);
     try {
       const created = await twinApi.logDiscoveryCase(
@@ -268,17 +219,18 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
         exerciseId,
         token,
       );
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      if (!current()) return;
       savedCase();
       const freshCases = await twinApi.discoveryCases(exerciseId, token);
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      setExecCasesState({ key: targetKey, cases: freshCases.cases });
+      if (!current()) return;
+      plan.update((previous) => ({ ...previous, cases: freshCases.cases }));
       showMessage(
         `Logged ${created.case_id} on ${created.equipment_tag} (shift ${created.shift_number}) pending engineering disposition.`,
       );
     } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+      if (!current()) return;
       showMessage(err instanceof Error ? err.message : "Failed to log discovery case", true);
+      plan.retry();
     }
   }
 
@@ -423,14 +375,16 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
         </div>
       )}
 
-      {loadError && <div className="notice err" role="alert">{loadError}</div>}
+      {plan.error && <div className="notice err" role="alert">
+        {plan.error} <button className="btn-subtle" onClick={plan.retry}>Try again</button>
+      </div>}
       {currentNotice && (
         <div className={currentNotice.failed ? "notice err" : "wave-a-advisory-box"}
           role={currentNotice.failed ? "alert" : "status"}>
           {currentNotice.text}
         </div>
       )}
-      {loading && !syncedJobPacks && <div className="wave-a-panel">Loading Unit 5A job packs and ERP readiness...</div>}
+      {plan.loading && <div className="wave-a-panel">Loading Unit 5A job packs and ERP readiness...</div>}
 
       {syncedJobPacks && syncedRisk && (
         <>

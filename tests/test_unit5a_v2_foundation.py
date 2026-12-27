@@ -16,9 +16,10 @@ if str(TWIN_BACKEND) not in sys.path:
     sys.path.insert(0, str(TWIN_BACKEND))
 
 
-def test_verify_upstream_unit5a_v2_cli_passes_offline():
+@pytest.mark.parametrize("flags", [(), ("-I", "-S")], ids=["normal", "standard-library-only"])
+def test_verify_upstream_unit5a_v2_cli_passes_offline(flags):
     proc = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "scripts" / "verify_upstream_unit5a_v2.py"), "--repo", str(REPO_ROOT)],
+        [sys.executable, *flags, str(REPO_ROOT / "scripts" / "verify_upstream_unit5a_v2.py"), "--repo", str(REPO_ROOT)],
         capture_output=True,
         text=True,
         check=False,

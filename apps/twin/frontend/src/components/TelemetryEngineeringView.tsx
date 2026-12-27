@@ -1,11 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { twinApi } from "../api";
-import type {
-  EngineeringAssessResponse,
-  EquipmentDetail,
-  IsolationVerifyResponse,
-  TelemetryIowResponse,
-} from "../types";
+import { useRead } from "../decisionData";
+import type { EquipmentDetail } from "../types";
 import { basisLabel, operatingMonths as MONTHS, reading } from "../operatingHistory";
 import { PlotlyChart } from "./PlotlyChart";
 
@@ -58,21 +54,6 @@ export function TelemetryEngineeringView({ exerciseId, asOfMonth, setAsOfMonth,
   const selectedAssetTag = selectedTag;
   const [workType, setWorkType] = useState<string>("");
 
-  const [iowData, setIowData] = useState<TelemetryIowResponse | null>(null);
-  const [iowLoading, setIowLoading] = useState<boolean>(true);
-  const [iowError, setIowError] = useState<string | null>(null);
-
-  const [isolation, setIsolation] = useState<IsolationVerifyResponse | null>(null);
-  const [isolationLoading, setIsolationLoading] = useState<boolean>(true);
-  const [isolationError, setIsolationError] = useState<string | null>(null);
-
-  const [assessmentState, setAssessmentState] = useState<{
-    key: string;
-    data: EngineeringAssessResponse;
-  } | null>(null);
-  const [assessmentLoading, setAssessmentLoading] = useState<boolean>(true);
-  const [assessmentError, setAssessmentError] = useState<string | null>(null);
-
   // Explicit tri-state MOC screening inputs (reset on asset switch; never carry over across assets)
   const [replacementInKind, setReplacementInKind] = useState<TriState>("");
   const [changesMetallurgy, setChangesMetallurgy] = useState<TriState>("");
@@ -82,28 +63,10 @@ export function TelemetryEngineeringView({ exerciseId, asOfMonth, setAsOfMonth,
 
   const handleSelectAsset = onSelectTag;
 
-  useEffect(() => {
-    let active = true;
-    setIowLoading(true);
-    setIowError(null);
-    twinApi
-      .telemetryIow(asOfMonth, exerciseId)
-      .then((res) => {
-        if (!active) return;
-        setIowData(res);
-        setIowLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setIowData(null);
-        setIowLoading(false);
-        setIowError(err instanceof Error ? err.message : "Failed to load OT telemetry");
-      });
-    return () => {
-      active = false;
-    };
-  }, [asOfMonth, exerciseId]);
-
+  const { data: iowData, loading: iowLoading, error: iowError } = useRead(
+    JSON.stringify([exerciseId, asOfMonth]),
+    (signal) => twinApi.telemetryIow(asOfMonth, exerciseId, undefined, signal),
+  );
   // Only show OT data when response cutoff strictly matches the selected cutoff control
   const syncedIow = iowData && iowData.as_of_month === asOfMonth ? iowData : null;
 
@@ -113,28 +76,10 @@ export function TelemetryEngineeringView({ exerciseId, asOfMonth, setAsOfMonth,
     return syncedIow.streams.find((s) => s.equipment_tag === selectedAssetTag) || null;
   }, [syncedIow, selectedAssetTag]);
 
-  useEffect(() => {
-    let active = true;
-    setIsolationLoading(true);
-    setIsolationError(null);
-    twinApi
-      .verifyIsolation(selectedAssetTag, workType || undefined)
-      .then((res) => {
-        if (!active) return;
-        setIsolation(res);
-        setIsolationLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setIsolation(null);
-        setIsolationLoading(false);
-        setIsolationError(err instanceof Error ? err.message : "Failed to verify isolation");
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedAssetTag, workType]);
-
+  const { data: isolation, loading: isolationLoading, error: isolationError } = useRead(
+    JSON.stringify([exerciseId, selectedAssetTag, workType]),
+    (signal) => twinApi.verifyIsolation(selectedAssetTag, exerciseId, workType, signal),
+  );
   const syncedIsolation =
     isolation &&
     isolation.equipment_tag === selectedAssetTag &&
@@ -142,73 +87,20 @@ export function TelemetryEngineeringView({ exerciseId, asOfMonth, setAsOfMonth,
       ? isolation
       : null;
 
-  const assessmentRequestKey = useMemo(
-    () =>
-      JSON.stringify([
-        selectedAssetTag,
-        asOfMonth,
-        replacementInKind,
-        changesMetallurgy,
-        modifiesPsv,
-        changesEnvelope,
-        tempRepairExt,
-      ]),
-    [
-      selectedAssetTag,
-      asOfMonth,
-      replacementInKind,
-      changesMetallurgy,
-      modifiesPsv,
-      changesEnvelope,
-      tempRepairExt,
-    ],
+  const assessment = {
+    equipment_tag: selectedAssetTag,
+    proposed_deferral_cycle: "TAR-5A-2032",
+    replacement_in_kind: triToBool(replacementInKind),
+    changes_metallurgy: triToBool(changesMetallurgy),
+    modifies_psv_or_safety_device: triToBool(modifiesPsv),
+    changes_operating_envelope: triToBool(changesEnvelope),
+    temporary_repair_extension: triToBool(tempRepairExt),
+    as_of_month: asOfMonth,
+  };
+  const { data: syncedAssessment, loading: assessmentLoading, error: assessmentError } = useRead(
+    JSON.stringify([exerciseId, assessment]),
+    (signal) => twinApi.assessEngineering(exerciseId, assessment, signal),
   );
-
-  useEffect(() => {
-    let active = true;
-    const reqKey = assessmentRequestKey;
-    setAssessmentLoading(true);
-    setAssessmentError(null);
-    twinApi
-      .assessEngineering(exerciseId, {
-        equipment_tag: selectedAssetTag,
-        proposed_deferral_cycle: "TAR-5A-2032",
-        replacement_in_kind: triToBool(replacementInKind),
-        changes_metallurgy: triToBool(changesMetallurgy),
-        modifies_psv_or_safety_device: triToBool(modifiesPsv),
-        changes_operating_envelope: triToBool(changesEnvelope),
-        temporary_repair_extension: triToBool(tempRepairExt),
-        as_of_month: asOfMonth,
-      })
-      .then((res) => {
-        if (!active) return;
-        setAssessmentState({ key: reqKey, data: res });
-        setAssessmentLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (!active) return;
-        setAssessmentState(null);
-        setAssessmentLoading(false);
-        setAssessmentError(err instanceof Error ? err.message : "Failed to run engineering assessment");
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    assessmentRequestKey,
-    exerciseId,
-    selectedAssetTag,
-    replacementInKind,
-    changesMetallurgy,
-    modifiesPsv,
-    changesEnvelope,
-    tempRepairExt,
-    asOfMonth,
-  ]);
-
-  // Key displayed assessment strictly to the full submitted input tuple so stale MOC passes hide immediately on any edit
-  const syncedAssessment =
-    assessmentState && assessmentState.key === assessmentRequestKey ? assessmentState.data : null;
 
   const timeline = useMemo(() => {
     const byMonth = new Map(activeStream?.points.map((p) => [p.month_label, p]));

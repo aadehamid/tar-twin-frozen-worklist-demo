@@ -433,6 +433,13 @@ def test_external_graph_store_never_receives_the_local_bundle_or_supplies_a_stal
     assert engine._pipeline is None
     assert not app.state.store.projections
 
+    # A saved option writes the scope back before any new matching run.
+    persisted = app.state.store._scope_by_exercise
+    previous_edges = persisted["EX-DEMO"][1]
+    engine.evaluate_cut_line("EX-DEMO", 22_000_000, save_name="Restart check")
+    assert engine._pipeline is None
+    assert previous_edges and persisted["EX-DEMO"][1] == previous_edges, "restart dropped resolved assets"
+
 
 def test_a_missing_stream_withholds_unit_totals_but_not_a_known_reading():
     from world_bundle_example import planning_files
@@ -555,3 +562,39 @@ def test_missing_issue_revision_withholds_both_supplements():
     assert plan["schedule_available"]
     assert plan["network"] is None
     assert schedule.bay_asset("bay.svg", "T-0") is None
+
+
+def test_unconfigured_restart_never_exports_a_previous_schedule(monkeypatch):
+    from twin import neo4j_store
+    from twin.graph_store import MemoryPlantStore
+
+    class PersistentStore(MemoryPlantStore):
+        def ensure_constraints(self):
+            pass
+
+    db = None
+
+    def connect(shapes_path, **kwargs):
+        nonlocal db
+        if db is None:
+            db = PersistentStore(shapes_path=shapes_path)
+        return db
+
+    monkeypatch.setattr(neo4j_store, "Neo4jPlantStore", connect)
+    for setting in ("WORLD_BUNDLE_DIR", "WORLD_BUNDLE_URL", "PPC_OBSERVABLE_API_URL"):
+        monkeypatch.delenv(setting, raising=False)
+    monkeypatch.setenv("PPC_ROLE", "Planner")
+    app = create_app(neo4j_uri="bolt://unused.invalid")
+    route = "/api/v1/graph/export.cypher"
+    assert "ACT-5A-030" in TestClient(app).get(route).text
+    # This is what a previous installation could have left in its database.
+    db.project_schedule_4_2(app.state.schedule_client.graph_schedule())
+    assert "ACT-5A-030" in db.export_cypher()
+    monkeypatch.setenv("PPC_ROLE", "Unassigned")
+    restarted = create_app(neo4j_uri="bolt://unused.invalid")
+    assert restarted.state.store is db
+    assert restarted.state.schedule_4_2_error
+    result = TestClient(restarted).get(route)
+    assert result.status_code == 200 and "R-5102" in result.text
+    assert "ACT-5A-030" not in result.text, "restart exported another role's schedule"
+    assert "ACT-5A-030" in db.export_cypher(), "reading a different issue must leave the database alone"

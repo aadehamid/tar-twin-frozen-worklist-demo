@@ -14,7 +14,11 @@ The release pin is pending. Leave the settings empty until the publisher supplie
 
 Use one bundle source. The older `PPC_OBSERVABLE_API_URL` is a separate planning connector and cannot supply operating history. Set no legacy URL alongside a bundle. A configured source that fails verification stops startup. A service token never signs a visitor in.
 
-With a bundle configured, the Twin keeps schedule links in memory, including when the exercise uses Neo4j. It disables external model calls for questions and matching. Keep the local app, its logs and any exports on this machine until the owner authorizes publication.
+When using a live source, sign in to the exercise before reading its work list, baseline, graph or dated evidence. Changing exercise, account or acting role clears the previous view. If a check fails, use **Try again** to load the current work list.
+
+The Twin builds the schedule graph in memory for the current role, including when the exercise uses Neo4j. The plant and saved work list can persist across restarts. A schedule left in the database cannot supply the current graph. The network and bay require the matching authorized schedule. The bay also requires the equipment in the pinned study. The same checks apply to a verified folder and a verified download.
+
+With a bundle configured, the Twin disables external model calls for questions and matching. Keep the local app, its logs and any exports on this machine until the owner authorizes publication.
 
 Both modes check the consumer hash in `lock.json`, the pinned bundle version, the SHA-256 of the manifest, the complete file list and each file's length and SHA-256. The reader rejects forbidden tokens and held-back data. It runs the publisher's shared cases from the export before selecting Unit 5A. The reference cases in `parity_vectors.json` let local tests run without an export. The reader checks the site's identities, instrument units and ranges, the catalyst link and the agreement between schedule and outage economics. A change from an archived measurement is valid.
 

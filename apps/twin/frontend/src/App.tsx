@@ -1,7 +1,7 @@
 import { useRead } from "./decisionData";
 import { scopeTag, usePlannerLocation } from "./plannerLocation";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { TOKEN_KEY, ACT_AS_OPTIONS, getSavedActAs, setSavedActAs, twinApi } from "./api";
+import { TOKEN_KEY, ACT_AS_OPTIONS, ACT_AS_STORAGE_KEY, getSavedActAs, setSavedActAs, twinApi } from "./api";
 import { BaselineKpisView } from "./components/BaselineKpisView";
 import { ClustersCutLineView } from "./components/ClustersCutLineView";
 import { DebriefView } from "./components/DebriefView";
@@ -81,14 +81,42 @@ export default function App() {
     {plant.error} <button className="btn-subtle" onClick={plant.retry}>Try again</button>
   </main>;
   if (!plant.data) return <main className="plan-loading" role="status">Loading Unit 5A…</main>;
-  return <Workspace key={routing.location.exercise} {...routing} plant={plant.data} />;
+  return <Exercise key={routing.location.exercise} {...routing} plant={plant.data} />;
 }
 
-type WorkspaceProps = ReturnType<typeof usePlannerLocation> & { plant: Awaited<ReturnType<typeof loadPlant>> };
+type ExerciseProps = ReturnType<typeof usePlannerLocation> & { plant: Awaited<ReturnType<typeof loadPlant>> };
+
+// A new identity must not inherit any scope, pending reply, form or graph from the last one.
+// Preserve navigation and the open tools menu while a planner finishes signing in.
+function Exercise(props: ExerciseProps) {
+  const [session, setSession] = useState(0);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [raiseModalTag, setRaiseModalTag] = useState<string | null>(null);
+  const restart = useCallback(() => setSession((n) => n + 1), []);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === ACT_AS_STORAGE_KEY || event.key === null) restart();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [restart]);
+  return <Workspace key={session} {...props} restart={restart}
+    toolsOpen={toolsOpen} setToolsOpen={setToolsOpen}
+    raiseModalTag={raiseModalTag} setRaiseModalTag={setRaiseModalTag} />;
+}
+
+type WorkspaceProps = ExerciseProps & {
+  restart: () => void;
+  toolsOpen: boolean;
+  setToolsOpen: (open: boolean) => void;
+  raiseModalTag: string | null;
+  setRaiseModalTag: (tag: string | null) => void;
+};
 
 const ASK_TWIN_VIEWS = new Set<TwinView>(["plot", "clusters", "pid", "graph"]);
 
-function Workspace({ location, navigate, plant }: WorkspaceProps) {
+function Workspace({ location, navigate, plant, restart, toolsOpen, setToolsOpen,
+  raiseModalTag, setRaiseModalTag }: WorkspaceProps) {
   const { mode, plotPlan, equipment, activeTags, sheets, envelopes, exploreSuggestions } = plant;
   const authMode = mode.auth_mode;
   const [ready, setReady] = useState(false);
@@ -120,7 +148,6 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const [clusters, setClusters] = useState<ClustersPayload | null>(null);
   const [savedCutLineRuns, setSavedCutLineRuns] = useState<CutLineRunRecord[]>([]);
   const [reportRevision, refreshReports] = useState(0);
-  const [raiseModalTag, setRaiseModalTag] = useState<string | null>(null);
   const [budgetUsd, setBudgetUsd] = useState<number>(22_000_000);
   const [budgetMode, setBudgetMode] = useState<"usd" | "hours">("usd");
   const [hoursTarget, setHoursTarget] = useState<number>(45_000);
@@ -156,11 +183,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const [adhocError, setAdhocError] = useState<string | null>(null);
 
   // Auth & sync state
-  const [token, setToken] = useState<string | null>(() => window.sessionStorage.getItem(TOKEN_KEY));
+  const [token] = useState(() => window.sessionStorage.getItem(TOKEN_KEY));
   const [authMember, setAuthMember] = useState<AuthMember | null>(null);
-  const [actAsValue, setActAsValue] = useState<string>(() => getSavedActAs());
+  const [actAsValue] = useState(getSavedActAs);
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
-  const [toolsOpen, setToolsOpen] = useState(false);
   const [showTips, setShowTips] = useState<boolean>(false);
   const [loginModalOpen, setLoginModalOpen] = useState<boolean>(false);
   const [loginEmail, setLoginEmail] = useState<string>("j.planner@demo.local");
@@ -193,7 +219,11 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const sessionKey = JSON.stringify([authMember?.user_id, authMember?.effective_role, authMember?.is_admin, actAsValue]);
   const exerciseKey = JSON.stringify([exerciseId, sessionKey]);
   const needsMember = Boolean(mode.requires_membership && !authMember);
-  const canRead = ready && !authRefreshing && !needsMember;
+  const settled = ready && !authRefreshing;
+  const canRead = settled && !needsMember && !bootError;
+  // The KPI header offers sign-in to a guest who wants to raise a change request.
+  const showGuestKpis = settled && needsMember && view === "kpis";
+  const visibleView = canRead || showGuestKpis ? view : null;
   const baseline = useRead(canRead ? JSON.stringify([exerciseKey, reportRevision]) : null,
     (signal) => twinApi.baseline(exerciseId, signal), scopeItems);
   const reportKey = canRead ? JSON.stringify([exerciseKey, asOfMonth, reportRevision]) : null;
@@ -239,15 +269,17 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
     []
   );
 
+  const mounted = useRef(false);
   // Wait for the real access mode and current snapshot before asking for evidence.
   useEffect(() => {
     let cancelled = false;
+    mounted.current = true;
     setBootError(null);
     (async () => {
       try {
         const [member, list] = await Promise.all([
           authMode === "exe" || mode.demo_open_access || token
-            ? twinApi.authMe(authMode === "exe" ? null : token, exerciseId).catch(() => null)
+            ? twinApi.authMe(authMode === "exe" ? null : token, exerciseId)
             : null,
           twinApi.exercises().catch(() => [] as ExerciseSummary[]),
         ]);
@@ -285,6 +317,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
     return () => {
       cancelled = true;
+      mounted.current = false;
     };
   }, [exerciseId, authMode, mode.demo_open_access, mode.requires_membership, refreshScopeData, token, actAsValue]);
 
@@ -316,12 +349,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
     setAuthRefreshing(true);
     try {
       const res = await twinApi.authLogin(email, password);
-      const member = await twinApi.authMe(res.access_token, exerciseId);
+      await twinApi.authMe(res.access_token, exerciseId);
+      if (!mounted.current) return;
       window.sessionStorage.setItem(TOKEN_KEY, res.access_token);
-      setToken(res.access_token);
-      setAuthMember(member);
-      setLoginModalOpen(false);
-      if (res.access_token === token) setAuthRefreshing(false);
+      restart();
     } catch (error) {
       setAuthRefreshing(false);
       throw error;
@@ -339,9 +370,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
   const handleSignOut = () => {
     window.sessionStorage.removeItem(TOKEN_KEY);
-    setToken(null);
-    setAuthMember(null);
-    window.location.reload();
+    setRaiseModalTag(null);
+    restart();
   };
 
   const handleExploreSubmit = async (q: string) => {
@@ -537,14 +567,11 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           {exercises.length > 0 ? (
             <select
               aria-label="Active TAR event"
+              disabled={authRefreshing}
               className="exercise-select rail-select"
               value={exerciseId}
               onChange={(e) => {
-                const next = e.target.value;
-                setExerciseId(next);
-                setExploreResult(null);
-                setHighlightedTags([]);
-                setBootError(null);
+                setExerciseId(e.target.value);
               }}
             >
               {exercises.map((ex) => (
@@ -621,7 +648,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
       <div className="twin-stage">
         <header className="twin-topbar" id="twin-tools">
           <div className="twin-topbar-left" id="explore-head">
-            <ExploreBar
+            {canRead && <ExploreBar
               query={exploreQuery}
               onQueryChange={setExploreQuery}
               onSubmit={handleExploreSubmit}
@@ -653,7 +680,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
                 setExploreError(null);
                 setHighlightedTags([]);
               }}
-            />
+            />}
           </div>
 
           <div className="header-actions">
@@ -674,20 +701,18 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
                 Synced {lastSyncShort}
               </span>
             )}
-            <button type="button" className="btn-subtle" onClick={handleSyncNow} disabled={syncing}>
+            <button type="button" className="btn-subtle" onClick={handleSyncNow} disabled={syncing || !canRead}>
               {syncing ? "Syncing..." : "Sync now"}
             </button>
             {authMember?.is_admin && (
               <select
                 aria-label="Acting as role"
+                disabled={authRefreshing}
                 className="exercise-select"
                 value={actAsValue}
                 onChange={(e) => {
-                  const next = e.target.value;
-                  setSavedActAs(next);
-                  setReady(false);
-                  setAuthMember(null);
-                  setActAsValue(next);
+                  setSavedActAs(e.target.value);
+                  restart();
                 }}
                 title="TAR Lead (Admin) can perform all actions or preview any turnaround role"
               >
@@ -719,7 +744,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </div>
         </header>
 
-        <ExploreDrawer
+        {canRead && <ExploreDrawer
           suggestions={exploreSuggestions}
           startersOpen={exploreStartersOpen}
           onCloseStarters={() => setExploreStartersOpen(false)}
@@ -742,7 +767,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             handleExploreRowSelect(row);
             setExploreCollapsed(true);
           }}
-        />
+        />}
 
         <main className="twin-main" id="twin-main" tabIndex={-1}>
           {showTips && (
@@ -760,7 +785,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               </div>
             </div>
           )}
-        {needsMember && ready && !authRefreshing && (
+        {needsMember && settled && (
           <div className="notice warn" role="status">
             Sign in to this exercise to view the issued evidence.
             {authMode === "local" && <button type="button" className="btn-subtle" onClick={() => setLoginModalOpen(true)}>
@@ -770,18 +795,18 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         )}
         {bootError && (
           <div className="notice err" role="alert">
-            {bootError}
+            {bootError} <button type="button" className="btn-subtle" onClick={restart}>Try again</button>
           </div>
         )}
 
-        {view === "clusters" && ready && !cutPreview.loading && !cutLine && (
+        {visibleView === "clusters" && !cutPreview.loading && !cutLine && (
           <div className="notice warn" role="status">Cut line unavailable. Check the repair register and sign-in.</div>
         )}
-        {view === "plot" && !ready && <div className="plan-loading" role="status">Checking the work list…</div>}
-        {view === "plot" && ready && (
+        {!settled && <div className="plan-loading" role="status">Checking the work list…</div>}
+        {visibleView === "plot" && (
           <PlotPlanView
             key={sessionKey}
-            askReady={!authRefreshing}
+            askReady={settled}
             askInitialQuestion={askLaunch}
             onAskInitialQuestionConsumed={consumeAskLaunch}
             location={location}
@@ -824,7 +849,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           />
         )}
 
-        {view === "pid" && (
+        {visibleView === "pid" && (
           <PidViewer
             sheets={sheets}
             equipment={equipment}
@@ -854,7 +879,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
             location={location}
             navigate={navigate}
             signedIn={Boolean(authMember)}
-            ready={ready && !authRefreshing}
+            ready={settled}
             sessionKey={sessionKey}
             onSignIn={() => setLoginModalOpen(true)}
             scopeItems={scopeItems}
@@ -866,7 +891,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           />
         )}
 
-        {view === "telemetry" && (
+        {visibleView === "telemetry" && (
           <React.Suspense fallback={<div className="surface-panel">Loading OT telemetry and engineering checks...</div>}>
             <TelemetryEngineeringView
               key={exerciseKey + selectedTag}
@@ -887,7 +912,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </React.Suspense>
         )}
 
-        {view === "jobpacks" && (
+        {visibleView === "jobpacks" && (
           <React.Suspense fallback={<div className="surface-panel">Loading job packs, ERP readiness, and discovery risk...</div>}>
             <JobPacksRiskView
               key={exerciseKey}
@@ -904,7 +929,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </React.Suspense>
         )}
 
-        {view === "execution" && (
+        {visibleView === "execution" && (
           <React.Suspense fallback={<div className="surface-panel">Loading execution schedule, SIMOPS, and lifecycle ledgers...</div>}>
             <ExecutionLedgersView
               key={exerciseKey}
@@ -919,7 +944,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </React.Suspense>
         )}
 
-        {view === "graph" && canRead && (
+        {visibleView === "graph" && (
           <React.Suspense fallback={<div className="surface-panel">Loading plant graph workspace...</div>}>
             <GraphPanel
               key={exerciseKey}
@@ -977,7 +1002,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               location={location}
               navigate={navigate}
               signedIn={Boolean(authMember)}
-              ready={ready && !authRefreshing}
+              ready={settled}
               sessionKey={sessionKey}
               onSignIn={() => setLoginModalOpen(true)}
               initialQuestion={askLaunch}
@@ -986,7 +1011,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </React.Suspense>
         )}
 
-        {view === "trace" && (
+        {visibleView === "trace" && (
           <MappingTraceView
             exerciseId={exerciseId}
             scopeItems={scopeItems}
@@ -1012,7 +1037,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           />
         )}
 
-        {view === "review" && (
+        {visibleView === "review" && (
           <MatchReviewView
             onReturn={() => setView("plot")}
             selectedId={selectedRequestId}
@@ -1033,7 +1058,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           />
         )}
 
-        {view === "lab" && (
+        {visibleView === "lab" && (
           <MatchingLabView
             exerciseId={exerciseId}
             scopeItems={scopeItems}
@@ -1048,12 +1073,12 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           />
         )}
 
-        {view === "clusters" && (
+        {visibleView === "clusters" && (
           <ClustersCutLineView
             location={location}
             navigate={navigate}
             signedIn={Boolean(authMember)}
-            ready={ready && !authRefreshing}
+            ready={settled}
             sessionKey={sessionKey}
             initialQuestion={askLaunch}
             onInitialQuestionConsumed={consumeAskLaunch}
@@ -1108,7 +1133,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           />
         )}
 
-        {view === "kpis" && (
+        {visibleView === "kpis" && (
           <BaselineKpisView
             onOpenPlanning={setView}
             baseline={baseline.data ?? null}
@@ -1126,8 +1151,8 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           />
         )}
 
-        {view === "debrief" && debrief.error && <div className="notice err" role="alert">{debrief.error}</div>}
-        {view === "debrief" && (
+        {visibleView === "debrief" && debrief.error && <div className="notice err" role="alert">{debrief.error}</div>}
+        {visibleView === "debrief" && (
           <DebriefView
             debrief={debrief.data ?? null}
             onRefresh={async () => {
@@ -1145,7 +1170,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         />
       )}
 
-      {raiseModalTag && ready && !authRefreshing && (
+      {raiseModalTag && settled && !bootError && (
         <RaiseChangeRequestModal
           key={JSON.stringify([exerciseKey, raiseModalTag, asOfMonth])}
           needsMember={needsMember}
@@ -1209,7 +1234,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
                 <button type="button" className="btn-subtle" onClick={() => setLoginModalOpen(false)}>
                   Cancel
                 </button>
-                <button type="submit" className="btn-primary">
+                <button type="submit" disabled={authRefreshing} className="btn-primary">
                   Sign in
                 </button>
               </div>
@@ -1217,7 +1242,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </div>
         </div>
       )}
-      {docsOpen && (
+      {docsOpen && canRead && (
         <SupportingDocsDrawer
           initialTag={docsInitTag}
           initialRequestId={docsInitReqId}

@@ -77,7 +77,8 @@ def _start_servers(tmp_path: Path, *, with_history: bool = False, live_history: 
     assert iw_srv.started and twin_srv.started, "Servers failed to start"
 
     # Initial sync with AI proposals enabled (using recorded fixtures, zero network calls)
-    r = httpx.post(f"{twin_url}/api/v1/sync", params={"exercise_id": "EX-DEMO", "use_ai": "true"}, timeout=20.0)
+    r = httpx.post(f"{twin_url}/api/v1/sync", params={"exercise_id": "EX-DEMO", "use_ai": "true"},
+                   headers={"Authorization": "Bearer e2e-sync-tok"} if live_history else {}, timeout=20.0)
     assert r.status_code == 200, f"Initial sync failed: {r.text}"
 
     return (iw_srv, twin_srv), (t_iw, t_tw), iw_url, twin_url

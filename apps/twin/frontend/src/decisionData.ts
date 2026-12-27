@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch, twinApi } from "./api";
 import type { PlannerLocation, Scenario } from "./plannerLocation";
 import type { TemporaryRepairRecord, ScopeItem, ScheduleSimopsResponse } from "./types";
@@ -120,7 +120,23 @@ export function useRead<T>(key: string | null, fetcher: (signal: AbortSignal) =>
   }, [key, attempt, scope]);
   const current = state?.key === key && state.scope === scope ? state : undefined;
   return { data: current?.data, error: current?.error, loading: Boolean(key && !current), revision: current,
-    retry: () => { setState(undefined); retry((n) => n + 1); } };
+    retry: () => { setState(undefined); retry((n) => n + 1); },
+    update: (edit: (data: T) => T) => setState((prev) =>
+      prev === current && prev?.data !== undefined ? { ...prev, data: edit(prev.data) } : prev),
+  };
+}
+
+// A write can complete after a new selection or a newer edit. Do not apply
+// its result or clear a draft once the read that supplied it has changed.
+export function useEditableRead<T>(key: string, fetcher: (signal: AbortSignal) => Promise<T>) {
+  const read = useRead(key, fetcher);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, [key]);
+  const beginEdit = () => {
+    const id = ++generation.current;
+    return () => id === generation.current;
+  };
+  return { ...read, beginEdit };
 }
 
 export function comparisonBody({ exercise, month, preset, cuts }: PlannerLocation) {

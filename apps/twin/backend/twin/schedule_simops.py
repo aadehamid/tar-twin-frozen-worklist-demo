@@ -70,17 +70,18 @@ def _work_calendars(header: dict, rows: dict, reviews: list[dict]) -> dict[str, 
 
 class P6ScheduleClient(ObservableClient):
     def bay_asset(self, asset: str, month: str) -> tuple[dict, bytes] | None:
-        """The optional illustration has separate receipts for the pinned offline issue."""
+        """The optional illustration has separate receipts for the matching issued plan."""
         if self.live:
-            raise EvidenceUnavailable("No bay illustration is pinned to the live schedule")
+            raise EvidenceUnavailable("No bay illustration is pinned to the live row service")
         header, rows, _ = self._issued_schedule(month)
         if not header or not rows["shift_reviews"]:
             return None
         base = self.data_dir / "upstream"
         try:
             master = base / "unit5a-v1/plant/equipment-master.json"
-            if self.world and (not matches_issue(self._v2_loader.schedule, header, rows)
-                               or self.world.slices[EQUIPMENT] != json.loads(master.read_bytes())):
+            if not matches_issue(self._v2_loader.schedule, header, rows):
+                return None
+            if self.world and self.world.slices[EQUIPMENT] != json.loads(master.read_bytes()):
                 return None
             principal = self._v2_loader.manifest["access_history"]["offline_principals"][self.ppc_role]
             study, raw = read_bay(
