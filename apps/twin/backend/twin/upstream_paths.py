@@ -93,10 +93,12 @@ def _short_text_preview(path: Path, max_chars: int = 600) -> str:
 
 def _mark_archive(doc: dict[str, Any]) -> dict[str, Any]:
     """Keep the original bytes available only as explicit archive downloads."""
-    if doc.get("stage") != 2 and doc.get("id") not in {"DOC-PDF-01", "DOC-PDF-03"} and not str(doc.get("id", "")).startswith("ART-U5A-"):
+    retired = {"DOC-EML-02", "DOC-PDF-01", "DOC-PDF-02", "DOC-PDF-03", "DOC-PDF-05"}
+    if (not doc.get("archive_only") and doc.get("stage") != 2
+            and doc.get("id") not in retired and not str(doc.get("id", "")).startswith("ART-U5A-")):
         return doc
     note = ("This document belongs to the Unit 5A archive. Use World Model v2 for operating history, "
-            "including temperatures, diesel sulfur and catalyst life.")
+            "and the daily outage margin.")
     title = str(doc.get("title", doc["id"])).removeprefix("Archive · ")
     return {**doc, "archive_only": True, "title": "Archive · " + title, "category": "Unit 5A archive",
             "summary": note, "preview_text": note}

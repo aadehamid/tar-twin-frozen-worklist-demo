@@ -139,6 +139,8 @@ Grading compares the plan or query as well as the result, because some wrong fil
 - At least 95% answered correctly or validly clarified.
 - At most 10% clarifications on unambiguous questions.
 
+The offline evaluation uses invented operating readings and the public planning fixture so the delay questions can check their independent cost expectations. The report names the fixture. Both modes ignore any bundle folder or service endpoint in the caller's environment. The live model evaluation runs without an operating bundle. It cannot verify issued operating answers or margin figures in that mode.
+
 `scripts/check.sh` stays offline. It replays recorded model answers and runs the validator tests. A separate script runs the live evaluation with a hard stop on calls and dollars. A 100-question smoke run comes before any full run.
 
 ## Pull requests

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import sys
 import threading
@@ -26,7 +27,7 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _start_servers(tmp_path: Path, *, with_history: bool = False):
+def _start_servers(tmp_path: Path, *, with_history: bool = False, live_history: bool = False):
     import uvicorn
 
     for d in (str(IW_BACKEND_DIR), str(TWIN_BACKEND_DIR)):
@@ -47,12 +48,12 @@ def _start_servers(tmp_path: Path, *, with_history: bool = False):
         twin_sync_token="e2e-sync-tok",
         twin_raise_token="e2e-raise-tok",
     )
-    if with_history:
+    if with_history or live_history:
         sys.path.insert(0, str(REPO_ROOT / "tests"))
         from world_bundle_example import planning_app
 
         from functools import partial
-        create_twin_app = partial(planning_app, role=os.environ.get("PPC_ROLE", "Planner"))
+        create_twin_app = partial(planning_app, role=os.environ.get("PPC_ROLE", "Planner"), live=live_history)
     twin_app = create_twin_app(
         scenario_dir=REPO_ROOT / "data" / "scenario",
         shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
@@ -80,6 +81,13 @@ def _start_servers(tmp_path: Path, *, with_history: bool = False):
     assert r.status_code == 200, f"Initial sync failed: {r.text}"
 
     return (iw_srv, twin_srv), (t_iw, t_tw), iw_url, twin_url
+
+
+def _stop_servers(servers, threads):
+    for server in servers:
+        server.should_exit = True
+    for thread in threads:
+        thread.join(timeout=5)
 
 
 def _launch_chromium(p):
@@ -279,10 +287,7 @@ def test_twin_all_frontend_interactions(tmp_path: Path):
         assert not console_errors, f"Browser console errors: {console_errors}"
         assert not page_errors, f"Browser page errors: {page_errors}"
     finally:
-        for srv in servers:
-            srv.should_exit = True
-        for t in threads:
-            t.join(timeout=5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
@@ -428,10 +433,7 @@ def test_twin_phase6_baseline_kpis_and_writethrough_step7(tmp_path: Path):
         assert not console_errors, f"Browser console errors: {console_errors}"
         assert not page_errors, f"Browser page errors: {page_errors}"
     finally:
-        for srv in servers:
-            srv.should_exit = True
-        for t in threads:
-            t.join(timeout=5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
@@ -453,10 +455,7 @@ def test_hidden_repair_register_has_no_count(tmp_path, monkeypatch):
             assert page.locator("svg[aria-label='Unit 5A 2D plot plan']").is_visible()
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(timeout=5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
@@ -516,8 +515,12 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(panel).to_contain_text("Explicit decision")
             report = panel.get_by_role("link", name="Exchanger report, page 3")
             href = report.evaluate("(link) => link.href")
-            assert href.endswith("report-e5101-exchanger-fouling-ep.pdf#page=3")
-            assert page.request.get(href).body().startswith(b"%PDF")
+            expect(report).to_contain_text("Download archive")
+            assert href.endswith("report-e5101-exchanger-fouling-ep.pdf?archive=true")
+            with page.expect_download() as download:
+                report.click()
+            assert download.value.suggested_filename.startswith("archive-unit5a-v1-")
+            assert download.value.path().read_bytes().startswith(b"%PDF")
             expect(comparison).to_contain_text("4,932")
             expect(comparison).to_contain_text("+180")
             panel.get_by_text("What counts as value?", exact=True).click()
@@ -525,8 +528,9 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             expect(panel).to_contain_text("No comparable actuals")
             panel.get_by_text("Why this outage?", exact=True).click()
             for name in ("Readiness brief", "Catalyst memo"):
-                expect(panel.get_by_role("link", name=name)).to_have_count(0)
-                expect(panel).to_contain_text(f"{name}, page 1 · Archive in Documents")
+                source = panel.get_by_role("link", name=f"{name}, page 1")
+                expect(source).to_contain_text("Download archive")
+                expect(source).to_have_attribute("href", re.compile(r"\?archive=true$"))
             expect(panel).to_contain_text("Use World Model v2 for operating history")
             expect(panel).not_to_contain_text("372.44 C")
             expect(panel).not_to_contain_text("Refinery leadership used")
@@ -620,18 +624,16 @@ def test_map_decisions_and_url_restore_the_same_work(tmp_path, monkeypatch):
             page.goto(twin + "/?month=T-9", wait_until="networkidle")
             premise = panel.locator("details").filter(has_text="Why this outage?").last
             premise.locator("summary").click()
-            expect(premise).to_contain_text("Readiness brief, page 1 · Archive in Documents")
-            expect(premise.get_by_role("link", name="Readiness brief")).to_have_count(0)
+            source = premise.get_by_role("link", name="Readiness brief, page 1")
+            expect(source).to_contain_text("Download archive")
+            expect(source).to_have_attribute("href", re.compile(r"\?archive=true$"))
             expect(premise).not_to_contain_text("372.44 C")
             expect(premise).to_contain_text("unvalidated", timeout=1000)
             expect(premise).not_to_contain_text("Catalyst memo")
             assert not errors
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(timeout=5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
@@ -671,10 +673,7 @@ def test_phone_and_keyboard_review(tmp_path, monkeypatch):
             assert "shift=24" in page.url and "panel=pack" in page.url
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(timeout=5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin before this test")
@@ -750,10 +749,7 @@ def test_job_pack_drafts_follow_the_revision_and_equipment(tmp_path, monkeypatch
             expect(stale).to_have_count(0, timeout=1000)
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(timeout=5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
@@ -820,10 +816,7 @@ def test_deferred_work_on_the_map_retains_its_obligation(tmp_path, monkeypatch):
             expect(page.get_by_label("Select work request", exact=True)).to_have_value("WR-5A-0199")
             browser.close()
     finally:
-        for s in servers:
-            s.should_exit = True
-        for th in threads:
-            th.join(timeout=5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Built Twin frontend not present")
@@ -860,21 +853,43 @@ def test_unit5a_operating_panel(tmp_path, monkeypatch, with_history):
                 expect(screening).to_contain_text("Not established")
             page.screenshot(path=str(shots / f"unit5a-panel-{with_history}.png"))
             if with_history:
-                # Delay a real response across another month change. Never render the
-                # previous message while loading, or accept a superseded report.
-                delayed = []
-                page.route("**/api/v1/value?*T-5*", lambda route: delayed.append(route), times=1)
-                with page.expect_request("**/api/v1/value?*T-5*"):
-                    page.get_by_label("Operating month").select_option("T-5")
-                expect(panel.get_by_role("status")).to_contain_text("T-5")
-                expect(panel).not_to_contain_text("600 h")
-                assert len(delayed) == 1
-                previous = delayed[0].fetch()
-                assert previous.ok and previous.json()["as_of_month"] == "T-5"
+                # Two delayed replies, then a retry of the original key. Neither the old
+                # response nor an earlier success for that key can fill a pending read.
+                # Hold real replies after transport completes. A cancelled read
+                # can still finish decoding, even when the browser aborts fetch.
+                page.evaluate("""() => {
+                    const read = window.fetch.bind(window);
+                    const pending = new Set(["T-5", "T-4", "T-7"]);
+                    window.releaseHistory = {};
+                    window.fetch = async (url, options) => {
+                        const response = await read(url, options);
+                        const { pathname, searchParams } = new URL(url, location.href);
+                        const month = searchParams.get("as_of_month");
+                        if (pathname !== "/api/v1/value" || !pending.delete(month)) return response;
+                        const data = await response.json();
+                        if (!response.ok || data.as_of_month !== month) throw Error("Unexpected history");
+                        return new Promise(resolve => {
+                            window.releaseHistory[month] = () => resolve(month === "T-7"
+                                ? Response.json({detail: "Example cutoff unavailable"}, {status: 503})
+                                : Response.json(data));
+                        });
+                    };
+                }""")
+                for month in ("T-5", "T-4", "T-7"):
+                    page.get_by_label("Operating month").select_option(month)
+                    page.wait_for_function("month => !!window.releaseHistory[month]", arg=month)
+                    expect(panel.get_by_role("status")).to_contain_text(month)
+                    expect(panel).not_to_contain_text("600 h")
+                page.evaluate("window.releaseHistory['T-7']()")
+                expect(panel.get_by_role("alert")).to_contain_text("Example cutoff unavailable")
+                page.evaluate("window.releaseHistory['T-4']()")
+                expect(panel.get_by_role("alert")).to_contain_text("Example cutoff unavailable")
+                panel.get_by_role("button", name="Try again").click()
+                expect(panel).to_contain_text("600 h")
             page.get_by_label("Operating month").select_option("T-0")
             if with_history:
                 expect(panel).to_contain_text("313.25 °C")
-                delayed[0].fulfill(response=previous)
+                page.evaluate("window.releaseHistory['T-5']()")
                 page.wait_for_load_state("networkidle")
                 expect(panel).to_contain_text("180 h")
                 main = panel.locator("dl > div").filter(has_text="Main reactor WABT")
@@ -909,7 +924,4 @@ def test_unit5a_operating_panel(tmp_path, monkeypatch, with_history):
             assert not errors
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(timeout=5)
+        _stop_servers(servers, threads)

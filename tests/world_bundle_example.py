@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import http.server
+import threading
+from contextlib import nullcontext
 import json
 import shutil
 import sys
@@ -27,6 +31,54 @@ DATES = [f"2027-{month:02}-01T00:00:00Z" for month in range(4, 13)] + [
 ]
 SITE = dict(unit_id="5A", site_code="SITE-REF-A", provenance="SYNTHETIC", timestamp_basis="logical")
 GRANT = dict(allowed_roles=["Planner"], published_at_utc=DATES[0])
+
+
+TOKEN = "a-made-up-session"
+
+
+class Server:
+    """A small PPC that serves one folder to a caller with the session, and notes what it was asked."""
+
+    def __init__(self, folder: Path, moved: bool = False) -> None:
+        asked = self.asked = []
+        clients = self.clients = set()
+        cookies = self.cookies = []
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def end_headers(self):
+                self.send_header("Set-Cookie", "example=unexpected; Path=/")
+                super().end_headers()
+
+            def send_head(self):
+                clients.add(self.client_address)
+                cookies.append(self.headers.get("Cookie"))
+                asked.append((self.command, self.path, self.headers.get("Authorization")))
+                if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+                    self.send_error(401)
+                    return None
+                if moved and "/elsewhere/" not in self.path:
+                    self.send_response(302)
+                    self.send_header("Location", "/elsewhere" + self.path)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
+                return super().send_head()
+
+            def log_message(self, *_: Any) -> None:
+                return
+
+        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(folder)))
+        self.address = f"http://127.0.0.1:{self.http.server_port}"
+
+    def __enter__(self) -> Server:
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.http.shutdown()
+        self.http.server_close()
 
 
 def points():
@@ -120,9 +172,8 @@ def example_world(files=None, **header):
         return open_unit5a(folder, digest)
 
 
-def example_app(*, files=None, header=None, role="Planner", **kwargs):
+def example_app(*, files=None, header=None, role="Planner", live=False, **kwargs):
     """Exercise normal startup with a temporary lock that binds only this test."""
-    import functools
     import os
     import tempfile
     from unittest.mock import patch
@@ -136,10 +187,13 @@ def example_app(*, files=None, header=None, role="Planner", **kwargs):
         lock.update(expected_manifest_sha256=digest, bundle_version="example")
         (upstream / "world-bundle").mkdir()
         (upstream / "world-bundle/lock.json").write_text(json.dumps(lock))
-        settings = dict(WORLD_BUNDLE_DIR=str(folder), WORLD_BUNDLE_URL="", PPC_OBSERVABLE_API_URL="", PPC_ROLE=role)
         reader = functools.partial(world_bundle.from_environment, upstream=upstream)
-        with patch.object(app, "from_environment", reader), patch.dict(os.environ, settings):
-            return app.create_app(**kwargs)
+        with Server(folder) if live else nullcontext() as server:
+            settings = dict(WORLD_BUNDLE_DIR="" if live else str(folder),
+                            WORLD_BUNDLE_URL=server.address if live else "",
+                            PPC_SESSION_TOKEN=TOKEN if live else "", PPC_OBSERVABLE_API_URL="", PPC_ROLE=role)
+            with patch.object(app, "from_environment", reader), patch.dict(os.environ, settings):
+                return app.create_app(**kwargs)
 
 
 def planning_files():

@@ -17,6 +17,7 @@ interface RaiseChangeRequestModalProps {
   tag: string;
   authMember: AuthMember | null;
   authMode: string;
+  needsMember: boolean;
   token: string | null;
   onQuickPlannerLogin: () => Promise<void>;
   onRaised: () => Promise<void>;
@@ -29,6 +30,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
   tag,
   authMember,
   authMode,
+  needsMember,
   token,
   onQuickPlannerLogin,
   onRaised,
@@ -49,6 +51,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
   const [copied, setCopied] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (needsMember) return;
     let cancelled = false;
     setLoading(true);
     setPrefill(null);
@@ -74,7 +77,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
     return () => {
       cancelled = true;
     };
-  }, [tag, exerciseId, month]);
+  }, [tag, exerciseId, month, needsMember]);
 
   const effRole = authMember?.effective_role ?? authMember?.role;
   const isPlanner = effRole === "planner" || effRole === "admin_all";
@@ -152,7 +155,13 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
           </button>
         </div>
 
-        {loading && <p className="tone-muted">Loading plant context for {tag}...</p>}
+        {needsMember && <div className="notice warn">
+          Sign in to load the equipment and cost evidence for this exercise.
+          {authMode === "local" && (
+            <button type="button" className="btn-primary" onClick={onQuickPlannerLogin}>Sign in as J. Planner</button>
+          )}
+        </div>}
+        {!needsMember && loading && <p className="tone-muted">Loading plant context for {tag}...</p>}
 
         {!loading && !prefill && error && <div role="alert" className="notice err">{error}</div>}
         {prefill && !loading && (

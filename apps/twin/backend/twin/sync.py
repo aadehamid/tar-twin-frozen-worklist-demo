@@ -280,12 +280,12 @@ class SyncEngine:
             state.exercise_id, nodes, rels, sync_snapshot=self._serialize_state(state)
         )
 
-    def scope_graph(self, exercise_id: str) -> tuple[list[dict], list[dict]]:
+    def scope_graph(self, exercise_id: str, assets: dict[str, str]) -> tuple[list[dict], list[dict]]:
         """Combine the current exercise with a local schedule without copying either to another store."""
         with self._locks[exercise_id]:
-            return self._scope_graph(self._get_state(exercise_id))
+            return self._scope_graph(self._get_state(exercise_id), assets)
 
-    def _scope_graph(self, state: ExerciseSyncState) -> tuple[list[dict], list[dict]]:
+    def _scope_graph(self, state: ExerciseSyncState, assets: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
         scope_nodes: list[dict[str, Any]] = []
         scope_rels: list[dict[str, Any]] = []
         ex = state.exercise_id
@@ -320,7 +320,7 @@ class SyncEngine:
             )
             if it["match_status"] == "accepted" and it["resolved_tag"]:
                 tag = it["resolved_tag"]
-                target_key = self._asset_key_for_tag(tag)
+                target_key = assets.get(tag) if assets is not None else self._asset_key_for_tag(tag)
                 if target_key:
                     scope_rels.append(
                         {

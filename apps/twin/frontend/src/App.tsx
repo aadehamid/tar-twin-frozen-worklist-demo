@@ -32,7 +32,6 @@ const ExecutionLedgersView = React.lazy(() =>
 import type { NamedQueryId } from "./relateQueries";
 import type {
   AuthMember,
-  BaselineSummary,
   ClustersPayload,
   CutLineRunRecord,
   ExerciseSummary,
@@ -120,7 +119,6 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   const [reviewQueue, setReviewQueue] = useState<ScopeItem[]>([]);
   const [clusters, setClusters] = useState<ClustersPayload | null>(null);
   const [savedCutLineRuns, setSavedCutLineRuns] = useState<CutLineRunRecord[]>([]);
-  const [baseline, setBaseline] = useState<BaselineSummary | null>(null);
   const [reportRevision, refreshReports] = useState(0);
   const [raiseModalTag, setRaiseModalTag] = useState<string | null>(null);
   const [budgetUsd, setBudgetUsd] = useState<number>(22_000_000);
@@ -194,9 +192,11 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   // Keep the operating date independent of the write-capable exercise sync.
   const sessionKey = JSON.stringify([authMember?.user_id, authMember?.effective_role, authMember?.is_admin, actAsValue]);
   const exerciseKey = JSON.stringify([exerciseId, sessionKey]);
-  const reportKey = ready && !authRefreshing
-    ? JSON.stringify([exerciseKey, asOfMonth, reportRevision])
-    : null;
+  const needsMember = Boolean(mode.requires_membership && !authMember);
+  const canRead = ready && !authRefreshing && !needsMember;
+  const baseline = useRead(canRead ? JSON.stringify([exerciseKey, reportRevision]) : null,
+    (signal) => twinApi.baseline(exerciseId, signal), scopeItems);
+  const reportKey = canRead ? JSON.stringify([exerciseKey, asOfMonth, reportRevision]) : null;
   const reports = useRead(reportKey, async (signal) => {
     const [kpis, value] = await Promise.all([
       twinApi.kpis(exerciseId, asOfMonth, signal),
@@ -222,20 +222,18 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
   const refreshScopeData = useCallback(
     async (targetExerciseId: string, existingItems?: ScopeItem[]) => {
-      const [items, summary, queue, cl, runs, bl] = await Promise.all([
+      const [items, summary, queue, cl, runs] = await Promise.all([
         existingItems ?? twinApi.scopeItems(targetExerciseId),
         twinApi.matchingSummary(targetExerciseId),
         twinApi.reviewQueue(targetExerciseId),
         twinApi.clusters(targetExerciseId),
         twinApi.cutLineRuns(targetExerciseId),
-        twinApi.baseline(targetExerciseId),
       ]);
       setScopeItems(items);
       setMatchingSummary(summary);
       setReviewQueue(queue);
       setClusters(cl);
       setSavedCutLineRuns(runs);
-      setBaseline(bl);
       refreshReports((n) => n + 1);
     },
     []
@@ -244,6 +242,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
   // Wait for the real access mode and current snapshot before asking for evidence.
   useEffect(() => {
     let cancelled = false;
+    setBootError(null);
     (async () => {
       try {
         const [member, list] = await Promise.all([
@@ -260,6 +259,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         }
         setExercises(list);
         setAuthMember(member);
+        if (mode.requires_membership && !member) return;
 
         const items = await twinApi.scopeItems(exerciseId);
         if (cancelled) return;
@@ -286,7 +286,7 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
     return () => {
       cancelled = true;
     };
-  }, [exerciseId, authMode, mode.demo_open_access, refreshScopeData, token, actAsValue]);
+  }, [exerciseId, authMode, mode.demo_open_access, mode.requires_membership, refreshScopeData, token, actAsValue]);
 
   const handleSaveCutLineOption = async (saveName: string) => {
     await twinApi.evaluateCutLine(budgetUsd, exerciseId, saveName, token, cutOptions);
@@ -312,13 +312,20 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
 
   const performLogin = async (email: string, password: string) => {
     setLoginError(null);
-    const res = await twinApi.authLogin(email, password);
-    const member = await twinApi.authMe(res.access_token, exerciseId);
-    window.sessionStorage.setItem(TOKEN_KEY, res.access_token);
+    // Stop edits immediately. A successful login reloads the form for the new member.
     setAuthRefreshing(true);
-    setToken(res.access_token);
-    setAuthMember(member);
-    setLoginModalOpen(false);
+    try {
+      const res = await twinApi.authLogin(email, password);
+      const member = await twinApi.authMe(res.access_token, exerciseId);
+      window.sessionStorage.setItem(TOKEN_KEY, res.access_token);
+      setToken(res.access_token);
+      setAuthMember(member);
+      setLoginModalOpen(false);
+      if (res.access_token === token) setAuthRefreshing(false);
+    } catch (error) {
+      setAuthRefreshing(false);
+      throw error;
+    }
   };
 
   const handleQuickPlannerLogin = async () => {
@@ -753,6 +760,14 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
               </div>
             </div>
           )}
+        {needsMember && ready && !authRefreshing && (
+          <div className="notice warn" role="status">
+            Sign in to this exercise to view the issued evidence.
+            {authMode === "local" && <button type="button" className="btn-subtle" onClick={() => setLoginModalOpen(true)}>
+              Sign in to exercise
+            </button>}
+          </div>
+        )}
         {bootError && (
           <div className="notice err" role="alert">
             {bootError}
@@ -904,9 +919,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
           </React.Suspense>
         )}
 
-        {view === "graph" && (
+        {view === "graph" && canRead && (
           <React.Suspense fallback={<div className="surface-panel">Loading plant graph workspace...</div>}>
             <GraphPanel
+              key={exerciseKey}
               exerciseId={exerciseId}
               equipment={equipment}
               envelopes={envelopes}
@@ -1095,7 +1111,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         {view === "kpis" && (
           <BaselineKpisView
             onOpenPlanning={setView}
-            baseline={baseline}
+            baseline={baseline.data ?? null}
+            baselineError={baseline.error}
+            needsMember={needsMember}
+            retryBaseline={baseline.retry}
             kpis={kpis}
             valuePanel={reports.data?.value ?? null}
             error={reports.error}
@@ -1126,8 +1145,10 @@ function Workspace({ location, navigate, plant }: WorkspaceProps) {
         />
       )}
 
-      {raiseModalTag && (
+      {raiseModalTag && ready && !authRefreshing && (
         <RaiseChangeRequestModal
+          key={JSON.stringify([exerciseKey, raiseModalTag, asOfMonth])}
+          needsMember={needsMember}
           month={asOfMonth}
           exerciseId={exerciseId}
           tag={raiseModalTag}

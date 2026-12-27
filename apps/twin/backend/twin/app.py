@@ -267,10 +267,13 @@ def create_app(
     # Keep the local issue out of a configured database. A previous schedule there
     # must not resurface through links or the browser export, even for a denied role.
     schedule_store = store
+    local_assets = {}
     if world and n_uri:
         schedule_store = MemoryPlantStore(shapes_path=sh_path)
         if plant_graph is not None:
             schedule_store.load_plant_graph(plant_graph)
+            # Resolve persisted matches from this export's plant, even before first sync.
+            local_assets = plant_graph["tag_to_key"]
 
     iw_cli = impactweb_client
     cmms_cli = cmms_client
@@ -325,6 +328,8 @@ def create_app(
         allow_headers=["*"],
     )
     app.state.store = store
+    # The process-wide analytical cache must never join two app configurations.
+    app.state.evidence_namespace = object()
     app.state.sync_engine = sync_engine
     app.state.scenario_dir = scen_dir
     question_log = QuestionLog(db_dir=question_log_dir)
@@ -369,10 +374,9 @@ def create_app(
     app.state.schedule_4_2_error = None
     if not schedule_client.live and hasattr(schedule_store, "project_schedule_4_2"):
         try:
-            rows = schedule_client.sections("schedule", "T-0")
-            if rows["header"]:
-                schedule_store.project_schedule_4_2({**rows["header"][0], **{k: rows[k] for k in (
-                    "activities", "logistics_objects", "permits")}})
+            schedule = schedule_client.graph_schedule()
+            if schedule is not None:
+                schedule_store.project_schedule_4_2(schedule)
         except Exception as exc:
             app.state.schedule_4_2_error = type(exc).__name__
     cow_client = ControlOfWorkClient(
@@ -383,7 +387,11 @@ def create_app(
     app.state.cow_client = cow_client
     sync_engine.attach_handback_client(cow_client)
 
-    api = APIRouter()
+    def private_response(response: Response) -> None:
+        # The same URL can return a different history after a role or bundle change.
+        response.headers["Cache-Control"] = "private, no-store"
+
+    api = APIRouter(dependencies=[Depends(private_response)] if world or requires_membership else [])
 
     def require_live_member(request: Request, exercise_id: str = "EX-DEMO"):
         if requires_membership:
@@ -414,6 +422,7 @@ def create_app(
             "impactweb_connected": iw_cli is not None,
             "ai_configured": ai_cfg.decision_ready or chat_ready(ai_cfg),
             "demo_open_access": effective_open_access,
+            "requires_membership": requires_membership,
         }
 
     @api.get("/api/v1/auth/me")
@@ -641,7 +650,7 @@ def create_app(
         if not store.has_exercise(exercise_id):
             raise HTTPException(status_code=404, detail=f"Unknown exercise_id {exercise_id}")
         if schedule_store is not store:
-            nodes, rels = sync_engine.scope_graph(exercise_id)
+            nodes, rels = sync_engine.scope_graph(exercise_id, local_assets)
             return schedule_store.export_cypher(exercise_id, nodes, rels)
         return store.export_cypher(exercise_id=exercise_id)
 
@@ -1922,7 +1931,7 @@ def create_app(
         _resolve_wave_b_member(request, exercise_id, require_write=False)
         if schedule_client.live:
             raise EvidenceUnavailable("Schedule graph links require the matching offline issue")
-        if as_of_month != "T-0" or not schedule_client.sections("schedule", as_of_month)["header"]:
+        if as_of_month != "T-0" or schedule_client.graph_schedule() is None:
             return {"equipment_tag": equipment_tag, "activities": [], "permits": [], "logistics_objects": [],
                     "schedule_available": False}
         if app.state.schedule_4_2_error is not None:

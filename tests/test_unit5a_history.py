@@ -416,8 +416,22 @@ def test_external_graph_store_never_receives_the_local_bundle_or_supplies_a_stal
     assert any(r["activity_id"] == "ACT-5A-030" for r in links["activities"])
     graph = TestClient(app).get("/api/v1/graph/export.cypher")
     assert graph.status_code == 200
+    assert "no-store" in graph.headers.get("Cache-Control", "")
     assert "ACT-5A-030" in graph.text and "ScopeItem" in graph.text
     assert app.state.store.projections == []
+
+    # Rehydrate persisted scope with no in-memory matching pipeline, as on restart.
+    engine = app.state.sync_engine
+    links = [line for line in graph.text.splitlines() if "RESOLVES_TO" in line]
+    for prefix in ("psv:", "valve:", "inst:", "pipe:"):
+        assert any(prefix in line for line in links)
+    engine._states.clear()
+    engine._pipeline = None
+    after = TestClient(app).get("/api/v1/graph/export.cypher")
+    assert after.status_code == 200
+    assert [line for line in after.text.splitlines() if "RESOLVES_TO" in line] == links
+    assert engine._pipeline is None
+    assert not app.state.store.projections
 
 
 def test_a_missing_stream_withholds_unit_totals_but_not_a_known_reading():
@@ -481,3 +495,63 @@ def test_engineering_never_assigns_inherited_hours_a_modeled_threshold():
         text = response.json()["deferral_assessment"]["rationale"].lower()
         assert "inherited assumption" in text
         assert "above the standard limit" not in text and "zero iow excursions" not in text
+
+
+@pytest.mark.parametrize("gap", ["review", "later_data_date"])
+def test_graph_and_links_cannot_show_a_withheld_plan(monkeypatch, gap):
+    from world_bundle_example import planning_files
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    files = planning_files()
+    if gap == "review":
+        files[SCHEDULE]["shift_reviews"] = []
+    else:
+        files[SCHEDULE]["data_date_utc"] = "2028-04-02T00:00:00Z"
+    app = example_app(files=files)
+    assert not app.state.schedule_client.get_schedule_and_simops()["schedule_available"]
+    graph = TestClient(app).get("/api/v1/graph/export.cypher")
+    assert graph.status_code == 200
+    assert "ACT-5A-030" not in graph.text, "graph includes a withheld schedule"
+    links = read(app, "graph/equipment/E-5101B/schedule-links")
+    assert not links["schedule_available"] and not links["activities"]
+
+
+@pytest.mark.parametrize("section", ["activities", "logistics_objects", "permits", "equipment", "restricted"])
+def test_bay_requires_the_issued_drawing_inputs(monkeypatch, section):
+    from world_bundle_example import EQUIPMENT, planning_files
+
+    monkeypatch.setenv("DEMO_OPEN_ACCESS", "true")
+    files = planning_files()
+    if section == "equipment":
+        files[EQUIPMENT]["major_equipment"][0]["functional_location"] = "EXAMPLE-MOVED"
+    elif section == "restricted":
+        files[SCHEDULE]["activities"][0]["allowed_roles"] = ["Unassigned"]
+    else:
+        field = {"activities": "name", "permits": "issuer_role", "logistics_objects": "name"}[section]
+        files[SCHEDULE][section][0][field] = "Example revision"
+    client = TestClient(example_app(files=files))
+    for asset in ("study", "model"):
+        assert client.get(f"/api/v1/schedule/bay/{asset}").status_code == 404
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_complete_issue_keeps_the_network_and_bay_in_both_bundle_modes(live):
+    from world_bundle_example import planning_files
+
+    schedule = example_app(files=planning_files(), live=live).state.schedule_client
+    assert schedule.get_schedule_and_simops()["network"]["id"] == "U5A-NET-01"
+    for asset in ("bay.svg", "bay.glb"):
+        study, raw = schedule.bay_asset(asset, "T-0")
+        assert raw and study["baseline_id"] == schedule.projection("schedule")["baseline_id"]
+
+
+def test_missing_issue_revision_withholds_both_supplements():
+    from world_bundle_example import planning_files
+
+    files = planning_files()
+    del files[SCHEDULE]["evidence_revision"]
+    schedule = example_app(files=files).state.schedule_client
+    plan = schedule.get_schedule_and_simops()
+    assert plan["schedule_available"]
+    assert plan["network"] is None
+    assert schedule.bay_asset("bay.svg", "T-0") is None

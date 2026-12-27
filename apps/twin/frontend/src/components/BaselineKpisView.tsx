@@ -5,6 +5,9 @@ import type { BaselineSummary, KpisSummary } from "../types";
 
 interface BaselineKpisViewProps extends React.ComponentProps<typeof OperatingHistory> {
   baseline: BaselineSummary | null;
+  baselineError?: string;
+  retryBaseline: () => void;
+  needsMember: boolean;
   kpis: KpisSummary | null;
   onOpenPlanning: (view: "jobpacks" | "execution") => void;
   onOpenRaiseModal: (tag: string) => void;
@@ -12,6 +15,9 @@ interface BaselineKpisViewProps extends React.ComponentProps<typeof OperatingHis
 
 export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
   baseline,
+  baselineError,
+  retryBaseline,
+  needsMember,
   kpis,
   valuePanel,
   onOpenRaiseModal,
@@ -23,28 +29,43 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
   const siteRatePct =
     kpis?.tag_match_rate != null ? `${(kpis.tag_match_rate * 100).toFixed(1)}%` : "n/a";
 
+  const header = (
+    <div className="view-header">
+      <div>
+        <h1 className="view-title">Baseline, KPIs, and value</h1>
+        <p className="view-subtitle">
+          Check whether the frozen work list meets the 95% tag-match gate and track approved scope growth in man-hours after freeze.
+        </p>
+      </div>
+      <button type="button" className="btn-primary" onClick={() => onOpenRaiseModal("C-5101")}>
+        Raise change request (C-5101 N3)
+      </button>
+    </div>
+  );
+  if (needsMember) return header;
+  if (!baseline) return (
+    <div>
+      {header}
+      {baselineError ? (
+        <div className="notice err" role="alert">
+          {baselineError} <button type="button" onClick={retryBaseline}>Retry baseline</button>
+        </div>
+      ) : <p role="status">Checking the frozen baseline…</p>}
+      <OperatingHistory valuePanel={valuePanel} {...history} />
+    </div>
+  );
+
   return (
     <div>
-      <div className="view-header">
-        <div>
-          <h1 className="view-title">Baseline, KPIs, and value</h1>
-          <p className="view-subtitle">
-            Check whether the frozen work list meets the 95% tag-match gate and track approved scope growth in man-hours after freeze.
-          </p>
-        </div>
-        <button type="button" className="btn-primary" onClick={() => onOpenRaiseModal("C-5101")}>
-          Raise change request (C-5101 N3)
-        </button>
-      </div>
-
-      <div className={`notice ${baseline?.frozen ? "ok" : "warn"}`} style={{ marginBottom: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+      {header}
+      <div className={`notice ${baseline.frozen ? "ok" : "warn"}`} style={{ marginBottom: "1rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
         <span>
-          <strong>{baseline?.frozen ? "Baseline locked:" : "Not frozen yet:"}</strong>{" "}
-          {baseline?.frozen
+          <strong>{baseline.frozen ? "Baseline locked:" : "Not frozen yet:"}</strong>{" "}
+          {baseline.frozen
             ? `Freeze ${baseline.freeze_id} holds ${baseline.baseline_item_count} items (${baseline.baseline_hours.toLocaleString()} hrs). Approved change requests add to post-freeze growth below.`
             : "Accept and freeze the scope in IMPACT Web, then click Sync now to load the frozen baseline."}
         </span>
-        {!baseline?.frozen && (
+        {!baseline.frozen && (
           <a href="/impactweb/" className="btn-subtle" style={{ textDecoration: "none", whiteSpace: "nowrap" }}>
             Open IMPACT Web
           </a>
@@ -55,11 +76,11 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
       <div className="metrics-strip">
         <div>
           <div className="metric-label">Frozen baseline</div>
-          <div className={`metric-value ${baseline?.frozen ? "tone-ok" : "tone-ai"}`}>
-            {baseline?.frozen ? `${baseline.baseline_item_count} frozen items` : "Not frozen yet"}
+          <div className={`metric-value ${baseline.frozen ? "tone-ok" : "tone-ai"}`}>
+            {baseline.frozen ? `${baseline.baseline_item_count} frozen items` : "Not frozen yet"}
           </div>
           <div className="metric-note">
-            {baseline?.frozen
+            {baseline.frozen
               ? `${baseline.baseline_hours.toLocaleString()} hrs · ${baseline.freeze_id}`
               : "Freeze TAR-5A-2028 in IMPACT Web to snapshot baseline"}
           </div>
@@ -67,11 +88,11 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
 
         <div>
           <div className="metric-label">3.1 readiness gate (separate from freeze)</div>
-          <div className={`metric-value ${baseline?.ready_for_use ? "tone-ok" : "tone-ai"}`}>
-            {baseline?.ready_for_use ? "Ready for 3.1 use" : "Not ready"}
+          <div className={`metric-value ${baseline.ready_for_use ? "tone-ok" : "tone-ai"}`}>
+            {baseline.ready_for_use ? "Ready for 3.1 use" : "Not ready"}
           </div>
           <div className="metric-note">
-            Frozen match rate {frozenRatePct} vs {Math.round((baseline?.gate_threshold ?? 0.95) * 100)}% gate
+            Frozen match rate {frozenRatePct} vs {Math.round((baseline.gate_threshold ?? 0.95) * 100)}% gate
           </div>
         </div>
 
@@ -410,10 +431,10 @@ export const BaselineKpisView: React.FC<BaselineKpisViewProps> = ({
                 {valuePanel.measured_in_demo.duplicate_hours_flagged.toLocaleString()} flagged hrs)
               </dd>
               <dt>Baseline hours</dt>
-              <dd className="mono">{baseline?.frozen ? `${valuePanel.measured_in_demo.baseline_hours.toLocaleString()} hrs` : "No frozen list"}</dd>
+              <dd className="mono">{baseline.frozen ? `${valuePanel.measured_in_demo.baseline_hours.toLocaleString()} hrs` : "No frozen list"}</dd>
               <dt>Growth after freeze</dt>
               <dd className="mono">
-                {baseline?.frozen
+                {baseline.frozen
                   ? `${valuePanel.measured_in_demo.post_freeze_growth_hours >= 0 ? "+" : ""}${valuePanel.measured_in_demo.post_freeze_growth_hours.toLocaleString()} hrs`
                   : "Awaiting baseline"}
               </dd>

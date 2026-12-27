@@ -7,19 +7,19 @@ from __future__ import annotations
 import contextlib
 import functools
 import hashlib
-import http.server
 import io
 import json
 import shutil
 import sys
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-for place in (REPO_ROOT / "apps" / "twin" / "backend", REPO_ROOT / "scripts", REPO_ROOT / "jobs"):
+for place in (REPO_ROOT / "apps" / "twin" / "backend", REPO_ROOT / "apps" / "impactweb" / "backend",
+              REPO_ROOT / "scripts", REPO_ROOT / "jobs"):
     if str(place) not in sys.path:
         sys.path.insert(0, str(place))
 
@@ -28,62 +28,16 @@ import open_world_bundle  # noqa: E402
 from twin import world_bundle, world_bundle_consumer as consumer  # noqa: E402
 from twin.world_bundle import UPSTREAM, open_live_unit5a, open_unit5a, workshop_value  # noqa: E402
 from world_bundle_example import (  # noqa: E402
-    ECONOMICS, EQUIPMENT, ERP, LOCK, OT, OTHER, SCHEDULE, WORKFORCE, unit5a, write_bundle,
+    ECONOMICS, EQUIPMENT, ERP, LOCK, OT, OTHER, SCHEDULE, WORKFORCE, TOKEN, Server, unit5a, write_bundle,
 )
 
 Refused = consumer.BundleRefused
 SCENARIO = REPO_ROOT / "data" / "scenario"
-TOKEN = "a-made-up-session"
 FROZEN_DIGESTS = {
     "unit5a-network.json": "aa78c2508db1545fe00763a0f69abe2e3cfee2bcbf0ae0126e993930b11fbd0f",
     "unit5a-v1/bundle_manifest.json": "8a96fb3283365074705a5535b4f174f650c73998105243cc4847eed5e64bb5fe",
     "unit5a-v2/bundle_manifest.json": "d70af85c778bf8abba2f51b7c24142bec1425535a77472338b44dcda52d8ae51",
 }
-
-
-class Server:
-    """A small PPC that serves one folder to a caller with the session, and notes what it was asked."""
-
-    def __init__(self, folder: Path, moved: bool = False) -> None:
-        asked = self.asked = []
-        clients = self.clients = set()
-        cookies = self.cookies = []
-
-        class Handler(http.server.SimpleHTTPRequestHandler):
-            protocol_version = "HTTP/1.1"
-
-            def end_headers(self):
-                self.send_header("Set-Cookie", "example=unexpected; Path=/")
-                super().end_headers()
-
-            def send_head(self):
-                clients.add(self.client_address)
-                cookies.append(self.headers.get("Cookie"))
-                asked.append((self.command, self.path, self.headers.get("Authorization")))
-                if self.headers.get("Authorization") != f"Bearer {TOKEN}":
-                    self.send_error(401)
-                    return None
-                if moved and "/elsewhere/" not in self.path:
-                    self.send_response(302)
-                    self.send_header("Location", "/elsewhere" + self.path)
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return None
-                return super().send_head()
-
-            def log_message(self, *_: Any) -> None:
-                return
-
-        self.http = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(folder)))
-        self.address = f"http://127.0.0.1:{self.http.server_port}"
-
-    def __enter__(self) -> Server:
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
-        return self
-
-    def __exit__(self, *_: Any) -> None:
-        self.http.shutdown()
-        self.http.server_close()
 
 
 class BundleCase(unittest.TestCase):
@@ -110,8 +64,8 @@ class BundleCase(unittest.TestCase):
     def refuse_both(self, digest: str, words: str) -> None:
         for way, found in zip(("folder", "live"), self.both_ways(digest)):
             with self.subTest(way):
-                self.assertIsInstance(found, str, "the bundle was opened")
-                self.assertRegex(found, words)
+                self.assertTrue(isinstance(found, str), "the bundle was opened")
+                self.assertRegex(found, words, f"Expected refusal for {words}")
 
 
 class BothWaysTest(BundleCase):
@@ -121,11 +75,20 @@ class BothWaysTest(BundleCase):
         self.assertEqual(folder.outage, (123_456, "DERIVED"))
         self.assertEqual(set(folder.slices), {EQUIPMENT, OT, ERP, SCHEDULE, ECONOMICS, WORKFORCE})
 
+    def test_receipt_keys_are_exact_in_both_modes(self) -> None:
+        self.files[OT]["asset_streams"][0]["points"][-1]["published_at_utc"] = "2028-04-01T00:00:00.000000Z"
+        self.refuse_both(self.publish(), "publication key")
+
     def test_one_changed_byte_is_refused(self) -> None:
+        self.files[OTHER] = ["one", "two"]
         for name in (ECONOMICS, OTHER, consumer.VECTORS):
             digest = self.publish()
             data = (self.folder / name).read_bytes()
-            (self.folder / name).write_bytes(data[:-1] + b" ")
+            # Keep the JSON meaning, byte count and every other check intact.
+            changed = data.replace(b" ", b"\t", 1)
+            self.assertNotEqual(changed, data)
+            self.assertEqual(json.loads(changed), json.loads(data))
+            (self.folder / name).write_bytes(changed)
             with self.subTest(name):
                 self.refuse_both(digest, f"{name} has changed")
 
@@ -174,9 +137,11 @@ class LiveTest(BundleCase):
 
     def test_a_redirect_is_refused_and_the_session_goes_nowhere_else(self) -> None:
         digest = self.publish()
-        with Server(self.folder, moved=True) as server, self.assertRaisesRegex(Refused, "PPC answers 302"):
+        with Server(self.folder, moved=True) as server, self.assertRaises(Refused) as refusal:
             open_live_unit5a(server.address, TOKEN, digest)
-        self.assertEqual([path for _verb, path, _sign in server.asked], [f"/{consumer.MANIFEST}"], "the session was sent to another place")
+        self.assertEqual(len(server.asked), 1, "the session was sent to another place")
+        self.assertEqual(server.asked[0][1], f"/{consumer.MANIFEST}")
+        self.assertIn("PPC answers 302", str(refusal.exception))
 
     def test_nothing_is_fetched_on_the_word_of_another_manifest(self) -> None:
         self.publish()
@@ -191,11 +156,18 @@ class LiveTest(BundleCase):
             open_live_unit5a(server.address, TOKEN, digest)
 
     def test_an_address_that_would_show_the_session_is_refused(self) -> None:
-        for address, words in (("http://ppc.example/v2", "https"), ("ftp://127.0.0.1/v2", "https"), ("https://me:word@ppc.example/v2", "more than a place"), ("https://ppc.example/v2?a=1", "more than a place")):
-            with self.subTest(address), self.assertRaisesRegex(Refused, words):
-                open_live_unit5a(address, TOKEN, "0" * 64)
-        with self.assertRaisesRegex(Refused, "needs a PPC session"):
-            open_live_unit5a("https://ppc.example/v2", " ", "0" * 64)
+        # Even a deliberately broken reader must not issue a request outside the test.
+        with mock.patch("httpx.Client.send", side_effect=AssertionError("HTTP attempted before address validation")):
+            for address, words in (
+                ("http://ppc.example/v2", "https"),
+                ("ftp://127.0.0.1/v2", "https"),
+                ("https://me:word@ppc.example/v2", "more than a place"),
+                ("https://ppc.example/v2?a=1", "more than a place"),
+            ):
+                with self.subTest(address), self.assertRaisesRegex(Refused, words):
+                    open_live_unit5a(address, TOKEN, "0" * 64)
+            with self.assertRaisesRegex(Refused, "needs a PPC session"):
+                open_live_unit5a("https://ppc.example/v2", " ", "0" * 64)
 
     def test_an_address_where_nobody_answers_is_refused(self) -> None:
         with Server(self.folder.parent) as server:
@@ -227,9 +199,45 @@ class OneUnit5ATest(BundleCase):
 
     def test_the_reader_needs_no_frozen_copy(self) -> None:
         empty = self.folder.parent / "no-archives"
+        shutil.copytree(LOCK, empty / "world-bundle")
         world = open_unit5a(self.folder, self.publish(), upstream=empty)
         self.assertEqual(world.slices[OT]["asset_streams"][0]["points"][0]["value"], 301.25)
         self.assertEqual(world.slices[WORKFORCE]["craft_daily_caps"], {"welder": 4})
+
+    def test_a_publication_key_must_be_whole_seconds_with_z(self) -> None:
+        for stamp in ("2028-04-01T00:00:00+00:00", "2028-04-01T00:00:00.0Z",
+                      "2028-04-01T00:00Z", "2028-04-01T00:00:00Z ", "2028-02-31T00:00:00Z"):
+            with self.subTest(stamp):
+                self.files[OT]["catalyst"]["published_at_utc"] = stamp
+                self.refuse("catalyst.*publication key")
+
+        invalid = "2027-04-01T00:00:00.000000Z"
+        for kind in ("stream", "assessment", "estimate", "schedule", "economics", "erp", "history", "nested"):
+            self.files = unit5a()
+            stream = self.files[OT]["asset_streams"][0]
+            if kind == "stream":
+                stream["published_at_utc"] = invalid
+            elif kind == "assessment":
+                stream["assessment_published_at_utc"] = invalid
+            elif kind == "estimate":
+                self.files[OT]["catalyst"]["points"][0]["published_at_utc"] = invalid
+            elif kind == "schedule":
+                self.files[SCHEDULE]["published_at_utc"] = invalid
+            elif kind == "economics":
+                self.files[SCHEDULE]["economics"]["published_at_utc"] = invalid
+            elif kind == "history":
+                self.files[OT]["published_at_utc"] = invalid
+            elif kind == "nested":
+                self.files[OT]["annotations"] = [{"published_at_utc": invalid}]
+            else:
+                self.files[ERP]["purchase_orders"] = [{"lifecycle_events": [{"published_at_utc": invalid}]}]
+            with self.subTest(kind):
+                self.refuse("publication key")
+
+    def test_observations_and_the_bundle_cutoff_are_instants(self) -> None:
+        self.files[OT]["catalyst"]["points"][0]["timestamp_utc"] = "2027-04-01T00:00:00.000000Z"
+        digest = self.publish(observable_cutoff="2028-04-02T00:00:00.123456Z")
+        self.assertEqual(open_unit5a(self.folder, digest).observable_cutoff, "2028-04-02T00:00:00.123456Z")
 
     def test_another_unit_is_refused(self) -> None:
         for name in (OT, ERP, SCHEDULE, EQUIPMENT, ECONOMICS):
@@ -377,6 +385,16 @@ class LockTest(BundleCase):
         with self.assertRaisesRegex(Refused, "lockfile is no"):
             world_bundle.pinned_digest(self.lock(note="drop"))
 
+    def test_a_trial_digest_cannot_replace_the_consumer_check(self) -> None:
+        digest = self.publish()
+        root = self.folder.parent
+        self.lock(consumer_sha256="0" * 64).rename(root / "world-bundle")
+        with self.assertRaisesRegex(Refused, "not the copy"):
+            open_unit5a(self.folder, digest, upstream=root)
+        with mock.patch("httpx.Client.send", side_effect=AssertionError("unexpected request")):
+            with self.assertRaisesRegex(Refused, "not the copy"):
+                open_live_unit5a("https://ppc.example", TOKEN, digest, upstream=root)
+
     def test_the_repository_holds_a_sound_lock_and_no_bundle(self) -> None:
         lock = json.loads((LOCK / "lock.json").read_bytes())
         self.assertEqual(hashlib.sha256(Path(consumer.__file__).read_bytes()).hexdigest(), lock["consumer_sha256"])
@@ -408,7 +426,6 @@ class StartTest(BundleCase):
     def test_live_start_does_not_authenticate_a_visitor_with_the_service_token(self) -> None:
         from fastapi.testclient import TestClient
         from twin import app
-        from unittest import mock
 
         class Identity:
             def verify_user_token(self, token):
@@ -424,15 +441,16 @@ class StartTest(BundleCase):
         ):
             application = app.create_app(impactweb_client=Identity(), auth_mode="local", jwt_secret="")
         with TestClient(application) as client:
-            self.assertFalse(client.get("/api/v1/auth/mode").json()["demo_open_access"])
+            self.assertFalse(client.get("/api/v1/auth/mode").json()["demo_open_access"], "anonymous live access")
             for route in ("value", "process-basis", "telemetry/iow", "kpis", "debrief", "plant/snapshot",
-                          "change-requests/prefill?tag=R-5102", "plant/equipment/R-5102/context"):
+                          "graph/export.cypher", "change-requests/prefill?tag=R-5102", "plant/equipment/R-5102/context"):
                 with self.subTest(route=route):
                     self.assertEqual(client.get("/api/v1/" + route).status_code, 401)
             url = "/api/v1/process-basis?as_of_month=T-7"
             self.assertEqual(client.get(url, headers={"Authorization": f"Bearer {TOKEN}"}).status_code, 401)
             answer = client.get(url, headers={"Authorization": "Bearer example-visitor"})
             self.assertEqual(answer.status_code, 200)
+            self.assertIn("no-store", answer.headers.get("Cache-Control", ""))
             self.assertEqual(answer.json()["mode"], "live")
             self.assertEqual(answer.json()["catalyst_aging"]["current_wabt_c"], 306.25)
             self.assertEqual(answer.json()["catalyst_aging"]["remaining_run_hours"], 600)
@@ -465,7 +483,6 @@ class StartTest(BundleCase):
 
     def test_the_service_says_which_bundle_it_checked_and_labels_both_values(self) -> None:
         from fastapi.testclient import TestClient
-        from unittest import mock
         from twin.app import create_app
 
         with mock.patch.dict("os.environ", {"WORLD_BUNDLE_DIR": str(self.folder)}), self.assertRaises(Refused):
@@ -473,6 +490,86 @@ class StartTest(BundleCase):
         client = TestClient(create_app())
         self.assertEqual(client.get("/api/v1/world-bundle").json(), {"mode": "not_established", "bundle_version": None, "world_version": None})
         self.assertEqual(client.get("/api/v1/scenario/config").json()["workshop_default_lpo_provenance"], "SCENARIO_ASSUMPTION")
+
+
+class BoundaryTest(BundleCase):
+    """Individual observable effects for the disposable-copy controls."""
+
+    def test_a_recorded_denial_beats_a_concurrent_grant(self) -> None:
+        from twin.observable import EvidenceUnavailable
+        from twin.telemetry_iow import OtHistorianClient
+
+        source = open_unit5a(self.folder, self.publish())
+        client = OtHistorianClient(data_dir=REPO_ROOT / "data", world=source, world_mode="pinned")
+        history = client._v2_loader.manifest["access_history"]
+        grants = history["grants"][history["offline_principals"]["Planner"]]
+        grants.append({**grants[0], "effect": "deny", "recorded_at_utc": "2028-03-31T00:00:00Z"})
+        self.assertTrue(client.rows("ot", "T-1"))
+        with self.assertRaisesRegex(EvidenceUnavailable, "access unavailable"):
+            client.rows("ot", "T-0")
+
+    def test_a_temperature_receipt_cannot_deliver_a_later_estimate(self) -> None:
+        from twin.telemetry_iow import OtHistorianClient
+
+        # Move only the estimate to a different, valid, unreceipted batch.
+        self.files[OT]["catalyst"]["points"][-1]["published_at_utc"] = "2028-03-31T23:59:59Z"
+        source = open_unit5a(self.folder, self.publish())
+        client = OtHistorianClient(data_dir=REPO_ROOT / "data", world=source, world_mode="pinned")
+        age = client.process_basis()["catalyst_aging"]
+        self.assertIsNotNone(age["current_wabt_c"])
+        self.assertIsNone(age["remaining_run_hours"], "estimate shown without receipt")
+
+    def test_model_settings_are_never_requested_with_a_bundle(self) -> None:
+        from twin import app
+        from world_bundle_example import example_app
+
+        with mock.patch.object(app.AiClientConfig, "from_env", return_value=None) as settings:
+            example_app()
+        self.assertFalse(settings.called, "external model settings requested")
+
+    def test_an_external_store_does_not_receive_the_schedule(self) -> None:
+        from twin import neo4j_store
+        from world_bundle_example import planning_app
+
+        with mock.patch.object(neo4j_store, "Neo4jPlantStore") as store:
+            application = planning_app(neo4j_uri="bolt://example.invalid")
+        self.assertIsNone(application.state.schedule_4_2_error)
+        self.assertTrue(application.state.schedule_client.get_schedule_and_simops()["schedule_available"])
+        self.assertFalse(store.return_value.project_schedule_4_2.called, "external schedule write")
+
+    def test_both_servers_require_an_explicit_archive_request(self) -> None:
+        from fastapi.testclient import TestClient
+        from impactweb.app import create_app as impact_app
+        from twin.app import create_app
+
+        database = self.folder.parent / "example.db"
+        impact = impact_app(database_url=f"sqlite:///{database}", scenario_dir=SCENARIO, auth_mode="local")
+        url = "/api/v1/documents/minutes-drb-scope-challenge-tar5a.pdf"
+        for name, application in (("Twin", create_app()), ("IMPACT", impact)):
+            with self.subTest(name), TestClient(application) as client:
+                self.assertEqual(client.get(url).status_code, 410, f"inline archive in {name}")
+                self.assertEqual(client.get(url + "?archive=true").status_code, 200)
+
+
+class ControlDiagnosticTest(unittest.TestCase):
+    def test_an_unrelated_failure_cannot_count_as_detecting_the_fault(self) -> None:
+        import world_bundle_controls as controls
+
+        for case in controls.CONTROLS:
+            # A name or guard can also appear in a traceback. Only the final
+            # assertion message is evidence that the intended check failed.
+            wrong = (1, f'FAIL: {case.test}\nsource: {case.words}\n'
+                        'AssertionError: unrelated problem\nFAILED (failures=1)\n')
+            with self.subTest(case=case.name):
+                self.assertIn("did not notice", controls.diagnose(case, wrong, (0, "OK")))
+
+    def test_a_skipped_restoration_does_not_prove_the_original_works(self) -> None:
+        import world_bundle_controls as controls
+
+        guard = controls.CONTROLS[0]
+        changed = (1, f"AssertionError: {guard.words}\nFAILED (failures=1)\n")
+        skipped = (0, "Ran 1 test in 0.01s\nOK (skipped=1)\n")
+        self.assertIn("undone", controls.diagnose(guard, changed, skipped))
 
 
 class CommandTest(BundleCase):

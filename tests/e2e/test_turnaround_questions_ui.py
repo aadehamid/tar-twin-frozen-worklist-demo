@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from .test_twin_ui import TWIN_FRONTEND_DIST, _launch_chromium, _start_servers
+from .test_twin_ui import TWIN_FRONTEND_DIST, _launch_chromium, _start_servers, _stop_servers
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
@@ -47,7 +47,7 @@ def test_follow_up_and_clear_in_the_inspector(tmp_path, monkeypatch, width):
             expect(panel).to_contain_text("Obtain the board disposition", timeout=6000)
             panel.get_by_role("button", name="Show sources").click()
             report = panel.get_by_role("link", name="Exchanger report, page 3")
-            expect(report).to_have_attribute("href", re.compile(r"report-e5101-exchanger-fouling-ep\.pdf#page=3$"))
+            expect(report).to_have_attribute("href", re.compile(r"report-e5101-exchanger-fouling-ep\.pdf\?archive=true$"))
             expect(panel.get_by_role("link", name="Repair register, page 3")).to_have_count(0)
             panel.get_by_role("button", name="Start over").click()
             expect(question).to_have_value("")
@@ -97,7 +97,4 @@ def test_follow_up_and_clear_in_the_inspector(tmp_path, monkeypatch, width):
             assert not errors and all(c["use_live_ai"] is False for c in calls)
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(5)
+        _stop_servers(servers, threads)

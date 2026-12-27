@@ -122,12 +122,7 @@ The workshop grouped the Turnaround Scheduler, Materials / Kitting Coordinator a
 2. **Work requests (`200`):** Searchable, filterable table showing each request's ID, title, raw free-text `Equipment text`, area, RIPT score (`8..25`), mandatory flag, hours/cost, and status.
 3. **Work Request edit drawer:** Clicking any row opens its full scope description, craft-hour breakdown, RBI/API 571 damage mechanism, NII candidate flag, T-18 IFC status, 2025 Lookback temporary repair link, challenge comments, and a **View in twin** deep link that opens that exact item in the Digital Twin.
 4. **+ New work request:** Lets a discipline engineer or planner submit a new candidate work request before freeze, keeping the `Equipment text (free text)` field intentionally open just like real turnaround intake.
-5. **Read-only Documents drawer:** The eight Stage 2 documents, the catalyst memo and the inspection brief are archive downloads. The other records open in the register.
-   - `email-01-c5101-nozzle-n3-late-add.eml` (discretionary late nozzle N3 addition request)
-   - `email-02-k5101-dry-gas-seal-late-add.eml` (recycle compressor dry gas seal alert)
-   - `email-03-online-executable-downtime-reject.eml` (challenge rejecting online-executable work from TAR)
-   - `email-04-d5102-late-capital-missing-ifc.eml` (capital tie-in missing T-18 IFC package)
-   - `brief-api510-inspection-d5102-a5101-c5102.pdf`, `lookback-2025-unit5a-phase7.pdf`, `memo-wm3-catalyst-eor-r5101-r5102.pdf`, `minutes-drb-scope-challenge-tar5a.pdf`, `report-e5101-exchanger-fouling-ep.pdf`, and `unit-5a-master-blinds-list.csv`.
+5. **Documents.** The eight Stage 2 records, the dry gas seal email, the catalyst memo, the exchanger report, the inspection brief and the board minutes are archive downloads. They contain earlier operating or cost assumptions. The three other emails, the 2025 lookback and the Master Blinds List open in the register.
 
 ### How we solve this gap technically
 

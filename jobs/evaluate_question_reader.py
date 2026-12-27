@@ -2707,7 +2707,7 @@ def _isolated_eval_env(
     saved_env = dict(os.environ)
     try:
         for k in tuple(os.environ):
-            if k.startswith(("PPC_", "TWIN_")) or k in {"IMPACTWEB_URL", "NEO4J_URI"}:
+            if k.startswith(("PPC_", "TWIN_", "WORLD_BUNDLE_")) or k in {"IMPACTWEB_URL", "NEO4J_URI"}:
                 os.environ.pop(k, None)
             elif not use_live and k.startswith(("DECISION_", "DECIDER_", "REASON_")):
                 os.environ.pop(k, None)
@@ -2801,8 +2801,19 @@ def run_evaluation(
     with _isolated_eval_env(use_live=use_live, model_override=model_override):
         import httpx
         from fastapi.testclient import TestClient
-        from twin.app import create_app
         from twin.matcher import clear_ai_cache
+
+        # D25 exercises public planning oracles, including the issued LP margin.
+        # Never load an operator's folder or service session into an evaluation.
+        if use_live:
+            from twin.app import create_app
+        else:
+            before = sys.path[:]
+            try:
+                sys.path.insert(0, str(REPO_ROOT / "tests"))
+                from world_bundle_example import planning_app as create_app
+            finally:
+                sys.path[:] = before
 
         cases = load_suites(suite, extra_questions=extra_questions)
         if smoke > 0:
@@ -2991,6 +3002,7 @@ def run_evaluation(
     }
     report = {
         "mode": mode,
+        "operating_source": "unconfigured" if use_live else "invented planning fixture",
         "suite": suite,
         "repeats": repeats,
         "smoke": smoke,

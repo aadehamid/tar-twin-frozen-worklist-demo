@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 from urllib.parse import quote, urlsplit
 
 from twin import world_bundle_consumer as consumer
-from twin.unit5a_history import check_history, scoped_roles
+from twin.unit5a_history import check_history, check_publications, scoped_roles
 
 UPSTREAM = Path(__file__).resolve().parents[4] / "data" / "upstream"
 LOCK_VERSION = "world-bundle-lock/1"
@@ -58,13 +58,17 @@ class Unit5A(NamedTuple):
     manifest_sha256: str
 
 
-def _lock(folder: Path) -> dict:
-    """Return the manifest digest of the bundle that this repository has accepted."""
+def _binding(folder: Path, candidate: str | None = None) -> tuple[str, str | None]:
+    """Bind the consumer first. Only a local trial can supply its own manifest digest."""
     lock = consumer.read_json((folder / "lock.json").read_bytes())
     if not isinstance(lock, dict) or set(lock) != LOCK_KEYS or lock["schema_version"] != LOCK_VERSION:
         raise consumer.BundleRefused(f"the lockfile is no {LOCK_VERSION}")
     if hashlib.sha256(Path(consumer.__file__).read_bytes()).hexdigest() != lock["consumer_sha256"]:
         raise consumer.BundleRefused("world_bundle_consumer.py is not the copy that the lockfile names")
+    if candidate is not None:
+        if not isinstance(candidate, str) or not consumer._SHA256.fullmatch(candidate):
+            raise consumer.BundleRefused("the candidate needs a manifest SHA-256")
+        return candidate, None
     if lock["expected_manifest_sha256"] is None:
         raise consumer.BundleRefused(f"no bundle is pinned: {lock['note']}")
     version = lock["bundle_version"]
@@ -73,11 +77,11 @@ def _lock(folder: Path) -> dict:
     digest = lock["expected_manifest_sha256"]
     if not isinstance(digest, str) or not consumer._SHA256.fullmatch(digest):
         raise consumer.BundleRefused("the lockfile needs a manifest SHA-256")
-    return lock
+    return digest, version
 
 
 def pinned_digest(folder: Path = UPSTREAM / "world-bundle") -> str:
-    return _lock(folder)["expected_manifest_sha256"]
+    return _binding(folder)[0]
 
 
 def workshop_value(scenario: Mapping[str, Any]) -> OutageValue:
@@ -112,6 +116,9 @@ def _check_projections(held: dict) -> OutageValue:
             or held[ECONOMICS].get("event_id", "TAR-5A-2028") != "TAR-5A-2028"):
         raise consumer.BundleRefused("Expected the Unit 5A site and turnaround")
     check_history(held[OT], held[EQUIPMENT])
+    # Include any extra publication keys outside the required series and points.
+    for name, doc in held.items():
+        check_publications(doc, name)
     costs = held[ECONOMICS]
     per_day, days = costs.get("lost_margin_cents_per_day"), costs.get("planned_duration_days")
     if type(per_day) is not int or type(days) is not int or days <= 0:
@@ -147,11 +154,13 @@ def _observable_entries(manifest: dict) -> dict:
 
 def open_unit5a(folder: Path, expected_manifest_sha256: str | None = None, *, upstream: Path = UPSTREAM) -> Unit5A:
     """Check a bundle and PPC's shared cases, and return its Unit 5A."""
-    lock = _lock(upstream / "world-bundle") if expected_manifest_sha256 is None else None
-    digest = lock["expected_manifest_sha256"] if lock else expected_manifest_sha256
+    return _read_unit5a(folder, *_binding(upstream / "world-bundle", expected_manifest_sha256))
+
+
+def _read_unit5a(folder: Path, digest: str, version: str | None) -> Unit5A:
     _observable_entries(consumer._pinned(folder, consumer.MANIFEST, digest))
     manifest, files = consumer.open_bundle(folder, digest)
-    if lock and manifest["bundle_version"] != lock["bundle_version"]:
+    if version is not None and manifest["bundle_version"] != version:
         raise consumer.BundleRefused("the bundle version disagrees with the lockfile")
     wanted = (*PROJECTIONS, consumer.VECTORS)
     missing = [name for name in wanted if name not in files]
@@ -222,11 +231,11 @@ def fetch_bundle(read: Callable[[str, int], bytes], expected_manifest_sha256: st
 
 def open_live_unit5a(address: str, token: str, expected_manifest_sha256: str | None = None, *, upstream: Path = UPSTREAM) -> Unit5A:
     """Fetch the pinned bundle from PPC and open it with the checks of a local one. Nothing stays on this machine."""
-    digest = pinned_digest(upstream / "world-bundle") if expected_manifest_sha256 is None else expected_manifest_sha256
+    digest, version = _binding(upstream / "world-bundle", expected_manifest_sha256)
     with tempfile.TemporaryDirectory() as folder:
         with http_reader(address, token) as read:
             fetch_bundle(read, digest, Path(folder))
-        return open_unit5a(Path(folder), expected_manifest_sha256, upstream=upstream)
+        return _read_unit5a(Path(folder), digest, version)
 
 
 def from_environment(environment: Mapping[str, str], *, upstream: Path = UPSTREAM) -> tuple[str, Unit5A | None]:

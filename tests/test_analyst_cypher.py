@@ -32,14 +32,15 @@ from twin.observable import EvidenceUnavailable  # noqa: E402
 from twin.planning_evidence import PlanningQuestion  # noqa: E402
 
 
-def _make_evidence(*, as_of_month: str = "T-0", ppc_role: str | None = None, scenario: str = "hold") -> Evidence:
+def _make_evidence(*, as_of_month: str = "T-0", ppc_role: str | None = None, scenario: str = "hold",
+                   factory=create_app) -> Evidence:
     with pytest.MonkeyPatch.context() as env:
         for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
             env.delenv(name, raising=False)
         env.setenv("DEMO_OPEN_ACCESS", "true")
         if ppc_role:
             env.setenv("PPC_ROLE", ppc_role)
-        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app = factory(scenario_dir=ROOT / "data/scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
         st = app.state
         q = PlanningQuestion(
@@ -700,3 +701,21 @@ def test_twin_docker_packaging_includes_relate_and_reason_effort() -> None:
         env_lines = [ln.strip() for ln in (ROOT / env_file).read_text(encoding="utf-8").splitlines()]
         idx = env_lines.index("REASON_MODEL=")
         assert env_lines[idx + 1] == "REASON_EFFORT=", f"{env_file} must place non-comment REASON_EFFORT= immediately after REASON_MODEL="
+
+
+def test_one_process_cannot_reuse_operating_evidence_between_apps():
+    from world_bundle_example import planning_app
+
+    issued = _make_evidence(factory=planning_app)
+    other = _make_evidence()
+    query = "MATCH (s:Signal) RETURN count(s) AS total"
+    cache = CypherGraphCache(max_entries=2)
+    try:
+        _, rows, _ = run_cypher(issued, query, question="Count signals", cache=cache)
+        assert rows == [{"total": len(issued.ot["streams"])}]
+        with pytest.raises(EvidenceUnavailable, match="Signal"):
+            run_cypher(other, query, question="Count signals", cache=cache)
+        assert default_cache_key(issued) != default_cache_key(other)
+        assert run_cypher(issued, query, question="Count signals", cache=cache)[1] == rows
+    finally:
+        cache.close()

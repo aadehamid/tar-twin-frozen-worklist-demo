@@ -46,7 +46,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
   const [mocClosureRef, setMocClosureRef] = useState<string>("MOC-510-02-CLOSED");
   const [authorityNote, setAuthorityNote] = useState<string>("");
 
-  const reqKey = `${exerciseId}:${asOfMonth}`;
+  const reqKey = JSON.stringify([exerciseId, asOfMonth, budgetCapUsd]);
   const reqKeyRef = useRef<string>(reqKey);
   const genRef = useRef<number>(0);
   const mutationIdRef = useRef<number>(0);
@@ -57,7 +57,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
   }, [reqKey]);
 
   const loadAll = useCallback(async () => {
-    const targetKey = `${exerciseId}:${asOfMonth}`;
+    const targetKey = reqKey;
     const gen = ++genRef.current;
     const isHistorical = asOfMonth !== "T-0";
     setLoading(true);
@@ -86,7 +86,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
       setLoading(false);
       setError(err instanceof Error ? err.message : "Failed to load Wave C execution and lifecycle ledgers");
     }
-  }, [asOfMonth, budgetCapUsd, exerciseId, token]);
+  }, [asOfMonth, budgetCapUsd, exerciseId, token, reqKey]);
 
   useEffect(() => {
     void loadAll();

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { InteractiveNvlWrapper } from "@neo4j-nvl/react";
 import type { Node as NvlNode, Relationship as NvlRel } from "@neo4j-nvl/base";
 import { SHEET_VALUE_RE } from "../types";
-import { apiPrefix, twinApi } from "../api";
+import { apiHeaders, apiPrefix, twinApi } from "../api";
 import {
   clampZoom,
   classifyExpandedNeighbor,
@@ -509,7 +509,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     });
   };
 
-  // Spawn dedicated Relate WASM module worker and seed once per exercise
+  // Keep the worker local to one exercise and signed-in role.
   useEffect(() => {
     let cancelled = false;
     setStats(null);
@@ -543,7 +543,8 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
     const seedId = reqSeqRef.current++;
     new Promise<WorkerStats>((resolve, reject) => {
       pending.set(seedId, { resolve: resolve as (v: unknown) => void, reject });
-      w.postMessage({ id: seedId, type: "seed", prefix: apiPrefix(), exerciseId });
+      const headers = apiHeaders("/api/v1/graph/export.cypher");
+      w.postMessage({ id: seedId, type: "seed", prefix: apiPrefix(), exerciseId, headers });
     })
       .then((res) => {
         if (!cancelled) setStats(res);
@@ -561,7 +562,7 @@ export const GraphPanel: React.FC<GraphPanelProps> = ({
       w.terminate();
       workerRef.current = null;
     };
-  }, [exerciseId, seedNonce]);
+  }, [exerciseId, sessionKey, seedNonce]);
 
   const matchedRequests = useMemo(
     () => scopeItems.filter((s) => s.match_status === "accepted" && s.resolved_tag),

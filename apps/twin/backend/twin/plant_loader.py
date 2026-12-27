@@ -666,6 +666,7 @@ def build_plant_graph(scenario_dir: Path) -> dict[str, Any]:
         "nodes": nodes,
         "rels": rels,
         "computed_envelopes": computed_envelopes,
+        "tag_to_key": tag_to_key,
         "plot_plan": plot,
         "sheets": dexpi["sheets"],
     }

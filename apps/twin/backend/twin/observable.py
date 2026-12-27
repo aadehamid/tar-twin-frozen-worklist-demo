@@ -74,6 +74,7 @@ class ObservableClient:
 
     @property
     def live(self) -> bool:
+        """A row service supplies its own grants. Both pinned bundle transports apply D23 locally."""
         return self.live_ppc_url is not None or self._observable_reader is not None
 
     def observation_date(self, month: str) -> tuple[str, datetime]:

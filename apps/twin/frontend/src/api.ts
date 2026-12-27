@@ -88,7 +88,7 @@ type RequestOptions = {
   extraHeaders?: Record<string, string>; signal?: AbortSignal;
 };
 
-export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+export function apiHeaders(path: string, options: RequestOptions = {}): Record<string, string> {
   const headers: Record<string, string> = { ...(options.extraHeaders ?? {}) };
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -105,6 +105,11 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       headers["X-Act-As-Role"] = actAs;
     }
   }
+  return headers;
+}
+
+export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+  const headers = apiHeaders(path, options);
   const resp = await fetch(apiUrl(path), {
     signal: options.signal, method: options.method ?? "GET",
     headers,
@@ -139,7 +144,7 @@ export async function fetchSvgText(sheetNo: string): Promise<string> {
 
 export const twinApi = {
   authMode: () =>
-    apiFetch<{ auth_mode: string; impactweb_connected: boolean; ai_configured?: boolean; demo_open_access?: boolean }>(
+    apiFetch<{ auth_mode: string; impactweb_connected: boolean; ai_configured?: boolean; demo_open_access?: boolean; requires_membership?: boolean }>(
       "/api/v1/auth/mode"
     ),
   authMe: (token: string | null, exerciseId = "EX-DEMO") =>
@@ -313,8 +318,8 @@ export const twinApi = {
       body: payload,
     }),
 
-  baseline: (exerciseId = "EX-DEMO") =>
-    apiFetch<BaselineSummary>(`/api/v1/baseline?exercise_id=${encodeURIComponent(exerciseId)}`),
+  baseline: (exerciseId = "EX-DEMO", signal?: AbortSignal) =>
+    apiFetch<BaselineSummary>(`/api/v1/baseline?exercise_id=${encodeURIComponent(exerciseId)}`, { signal }),
   kpis: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
     apiFetch<KpisSummary>(`/api/v1/kpis?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
   valuePanel: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>

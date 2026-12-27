@@ -92,17 +92,21 @@ The [D26 reader](../data/upstream/world-bundle/README.md) verifies each observab
 PYTHONPATH="$PWD/apps/twin/backend:$PWD/tests" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 --with z3-solver==5.5.0.0 --with httpx --with pydantic python -m crosshair check --report_all --per_condition_timeout 10 scripts/crosshair_unit5a_history.py
 ```
 
-Expect one confirmation for each row. An absent or inconclusive result leaves that claim open even if the command succeeds.
+Expect one confirmation for each `post:` line, including five for `estimate_delivery`. Check the source line numbers. An absent or inconclusive result leaves that claim open even if the command succeeds.
 
 | Check | Bounds |
 | --- | --- |
-| `resource_scope` | One local role, one mapped role, one unrelated resource, each grant present or absent |
+| `resource_scope` | A mapped or unmapped role, optional grants on two resources, a writable view and a duplicate role |
 | `visible_receipts` | One header and a separately issued reading, with each receipt present or absent |
-| `inspection_candidate` | Two months, a missing or adverse first point, a required opening and 0 to 744 excursion hours |
-| `temperature_link` | One reactor point and one estimate, with variants for the wrong stream, repeated month and wrong date |
+| `inspection_candidate` | Two months, a missing or adverse first point, a required opening and 0 to 744 excursion hours in the second month |
+| `inspection_observation` | Either point of a normal pair. Test an alert, either exceedance, missing status, value, hours or month, positive hours, and a reading at or above the standard limit |
+| `temperature_link` | One reactor point and one estimate. Vary the stream, equipment, date, provenance and duplicate month |
+| `estimate_fields` | Change one of elapsed hours, aging rate and remaining hours to null, zero, 1.5, false or minus one |
+| `publication_key` | One nested publication or assessment time. Whole seconds with Z, zero or nonzero fractions, or a UTC offset |
+| `estimate_delivery` | One planner at T-10 with three possible batches, a conflicting denial and a possible six-decimal alias. Check the series, assessment, reading, estimate header and estimate point separately through the D23 reader |
 | `workshop_label` | Whole dollars from -1 to 1 billion and either the assumption or derived label |
 
-These checks do not cover network access, persistent storage or browser behavior. The [reader tests](../tests/test_world_bundle.py) exercise both delivery paths on invented bundles. The [dated API tests](../tests/test_unit5a_history.py) and [generated examples](../tests/test_unit5a_properties.py) cover the observation calendar, role restrictions, gaps, and rounding. A [browser test](../tests/e2e/test_twin_ui.py) checks the KPI and trends with and without history. A private trial cannot certify a released version.
+These checks use invented inputs in memory. They exclude network access, persistent storage and browser behavior. The [reader tests](../tests/test_world_bundle.py) exercise both delivery paths. The [dated API tests](../tests/test_unit5a_history.py) and [generated examples](../tests/test_unit5a_properties.py) cover the observation calendar, role restrictions, gaps and rounding. A private trial cannot certify a released version.
 
 ## 4. Formal specs (Quint)
 
@@ -127,9 +131,11 @@ The same spec also produces example traces, such as "add after freeze, sync, rev
 
 ### The operating panel
 
-`specs/operating_history.qnt` models two months, two viewer sessions and one late response racing the current request. A session includes exercise, viewer, role and scope. Only the first session has access. A temperature is available in both months and the life estimate arrives in the second month. The display must match the current selection. A restricted session cannot see a reading. Life needs the temperature and the later date.
+[`specs/operating_history.qnt`](../specs/operating_history.qnt) models the KPI panel's request, cancellation and retry logic in [useRead](../apps/twin/frontend/src/decisionData.ts). A request selects one of three months and one of two sessions. The session represents the exercise, viewer, role and scope revision. Only the first session has access. A reply can fail or lack temperature, sulfur or remaining life. Only the current attempt may update the display. An estimate requires both a temperature and a month in which the estimate is available. In this example it can first arrive in the second month.
 
-Run `quint verify specs/operating_history.qnt --invariant safe --max-steps 6` with Quint 0.35.0 and Apalache 0.62.4. In a disposable copy, replacing the condition in `val accept` with `true` lets an old response cross a session change. The invariant must fail. Restore the original file and repeat. This bounded model checks safety only. It makes no assumption about eventual delivery. The browser test `test_unit5a_operating_panel` holds a real response across a month change. The API tests check the grants, cutoff and published dates separately.
+Run `quint verify specs/operating_history.qnt --invariant safe --max-steps 6` with Quint 0.35.0 and Apalache 0.62.4. The model permits a current request and two delayed responses. In separate disposable copies, replace the condition in `val accept` with `true`, then with `reply.session == selected.session and reply.month == selected.month`. Both changes must produce a counterexample. Restore the original and verify again. The check covers safety within this bound. It makes no assumption about eventual delivery.
+
+The model abstracts the transport and permissions. It cannot establish how other views handle a session change. The [operating panel test](../tests/e2e/test_twin_ui.py) delays two real replies, returns to a previous month, forces a failure and retries. The [session tests](../tests/e2e/test_unit5a_sessions.py) cover authenticated reads of an invented bundle, sign-in, the graph after a role switch, the baseline and a budget change. The API tests check grants, cutoff and publication keys separately.
 
 ## Where Bend fits
 

@@ -56,6 +56,26 @@ def _date(value: Any, field: str) -> datetime:
         raise BundleRefused(f"Invalid Unit 5A {field} date") from None
 
 
+def _publication(value: Any, field: str) -> None:
+    """Receipt IDs contain the publisher's exact text. Never normalize a key to gain access."""
+    message = f"{field} publication key (expected YYYY-MM-DDTHH:MM:SSZ)"
+    published = _date(value, message)
+    _require(published.isoformat(timespec="seconds").replace("+00:00", "Z") == value, message)
+
+
+def check_publications(value: Any, field: str) -> None:
+    """Also check schedule rows and nested ERP lifecycle events before serving a bundle."""
+    if isinstance(value, list):
+        for row in value:
+            check_publications(row, field)
+    elif isinstance(value, dict):
+        for key, child in value.items():
+            if key in ("published_at_utc", "assessment_published_at_utc"):
+                _publication(child, field)
+            elif isinstance(child, (list, dict)):
+                check_publications(child, field)
+
+
 def scoped_roles(view: dict, principal_scope: dict) -> frozenset[str]:
     """A publisher role can narrow D23 access. An absent resource grants nothing."""
     _require(view.get("read_only") is True and view.get("view") == "unit5a_tar"
@@ -78,7 +98,7 @@ def scoped_roles(view: dict, principal_scope: dict) -> frozenset[str]:
 
 def _points(series: dict, field: str):
     _require(_names(series.get("allowed_roles")), f"{field} roles")
-    _date(series.get("published_at_utc"), field)
+    _publication(series.get("published_at_utc"), field)
     _require(isinstance(series.get("points"), list), f"{field} points")
     seen = set()
     for row in series["points"]:
@@ -87,7 +107,7 @@ def _points(series: dict, field: str):
         _require(_text(label) and label in MONTHS and label not in seen, f"{field} month")
         seen.add(label)
         _require(_date(row.get("timestamp_utc"), field) == MONTHS[label], f"{field} observation")
-        _date(row.get("published_at_utc"), field)
+        _publication(row.get("published_at_utc"), field)
         reason = row.get("not_established_reason")
         _require(reason is None or _text(reason), f"{field} reason")
         yield row
@@ -116,7 +136,7 @@ def _check_stream(row: dict, instruments: dict, equipment: set[str]) -> None:
     _require(all(_text(row.get(k)) for k in ("metric_name", "iow_tier", "damage_mechanism", "physics_source")),
              "stream description")
     if "assessment_published_at_utc" in row:
-        _date(row["assessment_published_at_utc"], "stream assessment")
+        _publication(row["assessment_published_at_utc"], "stream assessment")
     for point in _points(row, "stream"):
         value = point.get("value")
         _require(value is None or (_number(value) and limits[0] <= value <= limits[1]), "stream reading")

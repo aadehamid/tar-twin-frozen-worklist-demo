@@ -29,11 +29,13 @@ Both modes check the consumer hash in `lock.json`, the pinned bundle version, th
 | Diesel sulfur | E-5104, AI-5102 | ppmw |
 | Estimated remaining catalyst life | R-5102, joined to its authorized temperature by month | hours |
 
+D23 receipts use the exact publication key `YYYY-MM-DDTHH:MM:SSZ`. A fractional second or numeric offset in a publication key stops startup. A correctly written key still needs a matching receipt. The separate export cutoff keeps its six fractional digits.
+
 The D23 observation calendar runs from April 2027 (T-12) to April 2028 (T-0) at midnight UTC on the first of each month. The earlier of that date and the export cutoff applies. An observation, its publication and the role's delivery must all be visible by then. The D23 grant, denial and receipt history still applies. The publisher's `tar_p6` scope, workforce mapping and individual role lists can only restrict it. A later reading, a different reactor or a previous month's estimate cannot fill a gap. Unknown basis defaults to an inherited assumption when the field is absent. An unrecognized label stops startup.
 
 R-5102 and diesel sulfur come directly from World Model v2. The guard reactor and heater outlet derive from that history. The other streams and all operating limits are inherited assumptions. On modeled and derived streams, excursion hours count time above the standard limit since the previous observation. A normal monthly sample can follow an excursion. Inherited hours have no confirmed threshold rule. A missing or undelivered month leaves the cumulative figure unknown.
 
-Both legacy folders stay unchanged. Drawing conditions, calendar metadata and issued planning supplements are reference material. The eight Stage 2 documents, the catalyst memo and the inspection brief require an explicit archive download. The historical application stays at `v1.0-workshop-baseline`.
+Both legacy folders stay unchanged. Drawing conditions, calendar metadata and issued planning supplements are reference material. The eight Stage 2 records, the dry gas seal email, the catalyst memo, the exchanger report, the inspection brief and the board minutes are archive downloads. They contain earlier operating or cost assumptions. A source link names the page and downloads the original file. The historical application stays at `v1.0-workshop-baseline`.
 
 ## Outage amounts
 
@@ -42,6 +44,6 @@ The LP estimate carries `DERIVED` and uses the exact cents supplied by PPC. The 
 ## Verify a candidate locally
 
 1. Obtain the observable export outside the checkout and its manifest SHA-256 separately from PPC. Keep private output local.
-2. Run `python scripts/open_world_bundle.py FOLDER --sha256 DIGEST --check-only` with the independent digest. This tests the candidate without changing the application lock. It prints only the verdict.
+2. Run `python scripts/open_world_bundle.py FOLDER --sha256 DIGEST --check-only` with the independent digest. The trial still verifies the consumer against the lock. It uses the independent manifest digest without changing the application lock. It prints only the verdict.
 3. Wait for the publisher's release on its main branch. Verify the exact consumer and shared vectors. Replace the consumer only with a complete publisher copy in a separately authorized update.
 4. Record the released version, manifest digest, consumer digest and release note in `lock.json`. Run `scripts/check.sh` and the local browser tests. Keep the owner’s push and publication approvals separate from verification.

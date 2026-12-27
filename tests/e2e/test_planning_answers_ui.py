@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 import pytest
 
-from .test_twin_ui import TWIN_FRONTEND_DIST, _launch_chromium, _start_servers
+from .test_twin_ui import TWIN_FRONTEND_DIST, _launch_chromium, _start_servers, _stop_servers
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
@@ -32,7 +32,7 @@ def test_planning_answers_follow_the_map(tmp_path, monkeypatch):
             expect(page).to_have_url(re.compile(r"[?&]ask=1(&|$)"))
             panel.get_by_role("button", name="Show sources").click()
             expect(panel.get_by_role("link", name="Exchanger report, page 3")).to_have_attribute(
-                "href", re.compile(r"\.pdf#page=3$")
+                "href", re.compile(r"\.pdf\?archive=true$")
             )
             query = panel.get_by_role("textbox", name="Planning question")
             query.fill("Which crews are over capacity?")
@@ -51,7 +51,9 @@ def test_planning_answers_follow_the_map(tmp_path, monkeypatch):
             expect(query).to_have_value("What can Finance count?")
             panel.get_by_role("button", name="Show sources").click()
             for n in (2, 3):
-                expect(panel.get_by_role("link", name=f"Board minutes, page {n}")).to_be_visible()
+                source = panel.get_by_role("link", name=f"Board minutes, page {n}")
+                expect(source).to_contain_text("Download archive")
+                expect(source).to_have_attribute("href", re.compile(r"\?archive=true$"))
             saved = page.url
             assert "crews" not in saved and "Finance" not in saved
             page.reload(wait_until="networkidle")
@@ -99,10 +101,7 @@ def test_planning_answers_follow_the_map(tmp_path, monkeypatch):
             assert not errors
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
@@ -189,10 +188,7 @@ def test_live_planning_requires_an_explicit_signed_in_request(tmp_path, monkeypa
             assert calls == ["decision", "explanation"] * 2
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(5)
+        _stop_servers(servers, threads)
 
 
 @pytest.mark.skipif(not (TWIN_FRONTEND_DIST / "index.html").exists(), reason="Build the Twin first")
@@ -308,7 +304,4 @@ def test_clarification_choice_executes_without_llm_and_followups_preserve_live(t
             assert answer_posts[-1].get("use_live_ai") is True
             browser.close()
     finally:
-        for server in servers:
-            server.should_exit = True
-        for thread in threads:
-            thread.join(5)
+        _stop_servers(servers, threads)

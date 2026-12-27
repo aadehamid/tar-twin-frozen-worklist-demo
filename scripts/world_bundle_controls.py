@@ -10,6 +10,8 @@ Usage: world_bundle_controls.py [--logs FOLDER]
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
-COPIED = ("apps/twin/backend", "data", "jobs", "scripts", "specs", "tests")
+COPIED = ("apps/twin/backend", "apps/impactweb/backend", "data", "jobs", "scripts", "specs", "tests")
 PACKAGE = "apps/twin/backend/twin"
 CONSUMER, READER = f"{PACKAGE}/world_bundle_consumer.py", f"{PACKAGE}/world_bundle.py"
 TESTS = "test_world_bundle"
@@ -38,14 +40,14 @@ class Control(NamedTuple):
 CONTROLS = (
     Control("changed-byte-accepted", CONSUMER,
             'if len(data) != entry["bytes"] or _sha256(data) != entry["sha256"]:', 'if len(data) != entry["bytes"]:',
-            "BothWaysTest.test_one_changed_byte_is_refused", "FAIL"),
+            "BothWaysTest.test_one_changed_byte_is_refused", "the bundle was opened"),
     Control("forbidden-word-accepted", CONSUMER,
             '        found = [*forbidden_tokens(path.encode("utf-8")), *forbidden_tokens(data)]\n', "        found = []\n",
             "BothWaysTest.test_a_forbidden_word_is_refused", "the bundle was opened"),
     Control("kept-back-months-opened", CONSUMER,
             "split in OPEN_SPLITS or (split == HOLDOUT and evaluation is True) for split",
             "split in (*OPEN_SPLITS, HOLDOUT) for split",
-            "BothWaysTest.test_the_months_that_are_kept_back_are_refused", "FAIL"),
+            "BothWaysTest.test_the_months_that_are_kept_back_are_refused", "Expected refusal for evaluation flag"),
     Control("shared-cases-not-asked", READER,
             "    wrong = consumer.vector_problems(consumer.read_json(files[consumer.VECTORS]))\n", "    wrong: list[str] = []\n",
             "BothWaysTest.test_a_bundle_with_a_case_that_this_reader_fails_is_refused", "the bundle was opened"),
@@ -75,19 +77,43 @@ CONTROLS = (
             "OneUnit5ATest.test_an_economics_file_that_disagrees_is_refused", NOT_REFUSED),
     Control("redirect-followed", READER,
             "follow_redirects=False", "follow_redirects=True",
-            "LiveTest.test_a_redirect_is_refused_and_the_session_goes_nowhere_else", "FAIL"),
+            "LiveTest.test_a_redirect_is_refused_and_the_session_goes_nowhere_else", "the session was sent to another place"),
     Control("another-manifest-believed", READER,
             "    if hashlib.sha256(data).hexdigest() != expected_manifest_sha256:\n", "    if False:\n",
             "LiveTest.test_nothing_is_fetched_on_the_word_of_another_manifest", "a file was fetched on the word of another manifest"),
     Control("endless-file-read", READER,
             "                    if len(found) > most:\n", "                    if False:\n",
-            "LiveTest.test_a_file_that_does_not_end_is_cut_off", "does not match"),
+            "LiveTest.test_a_file_that_does_not_end_is_cut_off", "longer than its 2 bytes"),
     Control("session-shown-to-any-address", READER,
             'if parts.scheme != "https" and (parts.scheme, parts.hostname) != ("http", "127.0.0.1"):', "if False:",
-            "LiveTest.test_an_address_that_would_show_the_session_is_refused", NOT_REFUSED),
+            "LiveTest.test_an_address_that_would_show_the_session_is_refused", "AssertionError: HTTP attempted before address validation"),
     Control("edited-reader-accepted", READER,
             '!= lock["consumer_sha256"]:', '== "":',
-            "LockTest.test_a_copy_of_the_reader_that_was_edited_is_refused", "does not match"),
+            "LockTest.test_a_copy_of_the_reader_that_was_edited_is_refused", "not the copy"),
+    Control("batch-key-normalized", f"{PACKAGE}/unit5a_history.py",
+            'published.isoformat(timespec="seconds").replace("+00:00", "Z") == value', "True",
+            "BothWaysTest.test_receipt_keys_are_exact_in_both_modes", "the bundle was opened"),
+    Control("denial-ignored", f"{PACKAGE}/unit5a_access.py",
+            'if grant["effect"] != "allow":', 'if False:',
+            "BoundaryTest.test_a_recorded_denial_beats_a_concurrent_grant", "EvidenceUnavailable not raised"),
+    Control("estimate-without-a-receipt", f"{PACKAGE}/telemetry_iow.py",
+            ' and p["published_at_utc"] in issued', '',
+            "BoundaryTest.test_a_temperature_receipt_cannot_deliver_a_later_estimate", "estimate shown without receipt"),
+    Control("external-model-enabled", f"{PACKAGE}/app.py",
+            "return None if has_world else AiClientConfig.from_env()", "return AiClientConfig.from_env()",
+            "BoundaryTest.test_model_settings_are_never_requested_with_a_bundle", "external model settings requested"),
+    Control("visitor-without-membership", f"{PACKAGE}/app.py",
+            'bool(live_url or world_mode == "live")', 'bool(live_url)',
+            "StartTest.test_live_start_does_not_authenticate_a_visitor_with_the_service_token", "anonymous live access"),
+    Control("persistent-schedule", f"{PACKAGE}/app.py",
+            "if world and n_uri:", "if False:",
+            "BoundaryTest.test_an_external_store_does_not_receive_the_schedule", "external schedule write"),
+    Control("inline-twin-archive", f"{PACKAGE}/app.py",
+            "if archived and not archive:", "if False:",
+            "BoundaryTest.test_both_servers_require_an_explicit_archive_request", "inline archive in Twin"),
+    Control("inline-impact-archive", "apps/impactweb/backend/impactweb/app.py",
+            "if archived and not archive:", "if False:",
+            "BoundaryTest.test_both_servers_require_an_explicit_archive_request", "inline archive in IMPACT"),
     Control("start-without-a-check", f"{PACKAGE}/app.py",
             "world_mode, world = from_environment(os.environ)", 'world_mode, world = "not_established", None',
             "StartTest.test_the_service_says_which_bundle_it_checked_and_labels_both_values", NOT_REFUSED),
@@ -106,23 +132,43 @@ def run_control(control: Control, logs: Path | None = None) -> str:
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         for item in COPIED:
-            shutil.copytree(ROOT / item, folder / item, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+            shutil.copytree(ROOT / item, folder / item, ignore=shutil.ignore_patterns("__pycache__", "node_modules", "frontend"))
         path = folder / control.file
+        original = path.read_bytes()
         sound = path.read_text(encoding="utf-8")
         if sound.count(control.old) != 1:
             return "the text to change is not there exactly once"
         path.write_text(sound.replace(control.old, control.new), encoding="utf-8")
+        # Only a disposable test copy may pin a changed consumer. Otherwise
+        # the reader digest, rather than the guard under test, stops the run.
+        lock = folder / "data/upstream/world-bundle/lock.json"
+        prior = lock.read_bytes()
+        if control.file == CONSUMER:
+            binding = json.loads(prior)
+            if hashlib.sha256(original).hexdigest() != binding["consumer_sha256"]:
+                return "the original consumer does not match the lock"
+            binding["consumer_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            lock.write_text(json.dumps(binding), encoding="utf-8")
         changed = run_test(folder, control.test)
-        path.write_text(sound, encoding="utf-8")
+        path.write_bytes(original)
+        if control.file == CONSUMER:
+            lock.write_bytes(prior)
         restored = run_test(folder, control.test)
     if logs is not None:
         for stage, (code, text) in (("changed", changed), ("restored", restored)):
             shown = text.replace(os.path.realpath(name), "<copy>").replace(name, "<copy>").replace(str(Path.home()), "<home>")
             head = f"control: {control.name}\nstage: {stage}\ntest: {control.test}\nexit: {code}\n"
             (logs / f"{control.name}.{stage}.log").write_text(head + shown, encoding="utf-8")
-    if changed[0] != 1 or "FAILED (failures=" not in changed[1] or "errors=" in changed[1] or control.words not in changed[1]:
+    return diagnose(control, changed, restored)
+
+
+def diagnose(control: Control, changed: tuple[int, str], restored: tuple[int, str]) -> str:
+    """A traceback can quote the expected words without the assertion ever firing."""
+    messages = [line for line in changed[1].splitlines() if line.startswith("AssertionError: ")]
+    if (changed[0] != 1 or not messages or f"FAILED (failures={len(messages)})" not in changed[1].splitlines()
+            or any(control.words not in line for line in messages)):
         return f"the test did not notice the change (exit {changed[0]})"
-    if restored[0] != 0:
+    if restored[0] != 0 or "OK" not in restored[1].splitlines() or "Ran 1 test in " not in restored[1]:
         return f"the test did not pass after the change was undone (exit {restored[0]})"
     return ""
 

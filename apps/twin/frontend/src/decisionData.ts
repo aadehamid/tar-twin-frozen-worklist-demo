@@ -107,7 +107,9 @@ export function useRead<T>(key: string | null, fetcher: (signal: AbortSignal) =>
   const [state, setState] = useState<Read<T>>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!key) { setState(undefined); return; }
+    // A pending request must invalidate the last result even if we return to its key.
+    setState(undefined);
+    if (!key) return;
     const controller = new AbortController();
     const { signal } = controller;
     fetcher(signal).then(

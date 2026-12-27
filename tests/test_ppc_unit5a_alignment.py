@@ -343,13 +343,20 @@ def test_supporting_documents_and_six_enhancements_api_contracts(tmp_path: Path)
     iw_docs = iw_cli.get("/api/v1/documents").json()
     assert len(iw_docs) == 18
     assert iw_cli.get("/api/v1/documents/email-01-c5101-nozzle-n3-late-add.eml").status_code == 200
+
+    legacy = {"DOC-EML-02", "DOC-PDF-01", "DOC-PDF-02", "DOC-PDF-03", "DOC-PDF-05"}
+    fallback = json.loads((DOCS_DIR / "index.json").read_bytes())["documents"]
+    assert {r["id"] for r in fallback if r.get("archive_only")} == legacy
+
     def check_archives(client):
         index = client.get("/api/v1/documents").json()
         archived = [r for r in index if r.get("archive_only")]
-        assert len(archived) == 10
-        assert {"DOC-PDF-01", "DOC-PDF-03"} <= {r["id"] for r in archived}
+        stage_two = {r["id"] for r in index if r["stage"] == 2}
+        assert len(stage_two) == 8
+        assert {r["id"] for r in archived} == stage_two | legacy
         assert all("Archive" in r["title"] and "World Model v2" in r["summary"] for r in archived)
-        assert all("382.1" not in json.dumps(row) and "1,644" not in json.dumps(row) for row in index)
+        for figure in ("382.1", "1,644", "1,979,059", "55,413,652", "13.3639"):
+            assert figure not in json.dumps(index + fallback)
         for row in archived:
             path = "/api/v1/documents/" + row["filename"]
             assert client.get(path).status_code == 410
