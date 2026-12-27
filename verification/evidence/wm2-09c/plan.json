@@ -1,0 +1,116 @@
+{
+ "format": "verification-plan/1",
+ "properties": {
+  "WM2-PROJ-03": {
+   "requirement": "The Twin compares its frozen Unit 5A with the one in a PPC world bundle. It opens a bundle only when the manifest has the pinned digest and every listed file is there with its exact bytes and no other file is. It refuses a forbidden word and data of the r25_holdout split without the evaluation flag. It gives PPC's expected answer to every shared case. It refuses a bundle whose Unit 5A or lost margin differs from the frozen copies, and never shows the rounded workshop value without the label SCENARIO_ASSUMPTION.",
+   "criticality": "critical",
+   "checks": {
+    "reader-tests": {
+     "method": "test",
+     "required": true,
+     "tool": "Python unittest",
+     "version": "pytest 9.2.0, pypdf 7.4.2, fastapi 0.168.5, httpx 0.29.0",
+     "runtime": "CPython 3.12.13",
+     "configuration": "uv run --quiet --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with opentelemetry-api<1.46 --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python3 -m unittest discover -v -s tests -p test_world_bundle.py",
+     "scope": "31 test functions on bundles that the tests write themselves, with each kind of damage, and all 78 shared cases against PPC's expected answers.",
+     "assumptions": [
+      "The bundles in the tests are made up and small.",
+      "PPC's coding agent wrote the expected answers of the shared cases. No person has checked them yet."
+     ],
+     "control_required": true,
+     "inputs": {
+      "implementation": [
+       "apps/twin/backend/twin/app.py",
+       "apps/twin/backend/twin/sync.py",
+       "apps/twin/backend/twin/world_bundle.py",
+       "apps/twin/backend/twin/world_bundle_consumer.py",
+       "scripts/open_world_bundle.py"
+      ],
+      "harness": [
+       "tests/test_world_bundle.py",
+       "scripts/world_bundle_controls.py"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md"
+      ],
+      "configuration": [
+       "data/scenario/manifest.json",
+       "data/scenario/scenario-config.json",
+       "data/upstream/world-bundle/lock.json",
+       "data/upstream/world-bundle/parity_vectors.json"
+      ]
+     }
+    },
+    "negative-controls": {
+     "method": "behavior",
+     "required": true,
+     "tool": "scripts/world_bundle_controls.py",
+     "version": "the committed revision of the script, with pytest 9.2.0, pypdf 7.4.2, fastapi 0.168.5, httpx 0.29.0",
+     "runtime": "CPython 3.12.13",
+     "configuration": "uv run --quiet --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with opentelemetry-api<1.46 --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python3 scripts/world_bundle_controls.py --logs <folder>",
+     "scope": "14 single changes, one at a time, in a copy of the files. The named test must fail by assertion with the expected words, and must pass again after the change is undone.",
+     "assumptions": [
+      "Each control is one change. Combinations are not tried.",
+      "A control shows that its test notices that change. It does not show that the test notices every fault."
+     ],
+     "control_required": false,
+     "inputs": {
+      "implementation": [
+       "apps/twin/backend/twin/app.py",
+       "apps/twin/backend/twin/sync.py",
+       "apps/twin/backend/twin/world_bundle.py",
+       "apps/twin/backend/twin/world_bundle_consumer.py",
+       "scripts/open_world_bundle.py"
+      ],
+      "harness": [
+       "tests/test_world_bundle.py",
+       "scripts/world_bundle_controls.py"
+      ],
+      "requirements": [
+       "data/upstream/world-bundle/README.md"
+      ],
+      "configuration": [
+       "data/scenario/manifest.json",
+       "data/scenario/scenario-config.json",
+       "data/upstream/world-bundle/lock.json",
+       "data/upstream/world-bundle/parity_vectors.json"
+      ]
+     }
+    },
+    "trial-bundle": {
+     "method": "test",
+     "required": true,
+     "tool": "python3 scripts/open_world_bundle.py",
+     "version": "pytest 9.2.0, pypdf 7.4.2, fastapi 0.168.5, httpx 0.29.0",
+     "runtime": "CPython 3.12.13",
+     "configuration": "uv run --quiet --no-project --with pydexpi==2.1.0 --with lxml --with pydantic --with pyshacl --with rdflib --with fastapi --with opentelemetry-api<1.46 --with sqlmodel --with httpx --with rapidfuzz --with hypothesis --with pypdf --with pytest python3 scripts/open_world_bundle.py <bundle> --sha256 <digest of its manifest>",
+     "scope": "One bundle that PPC built from its generated development and validation data. The command opens it with this reader and prints what it read.",
+     "assumptions": [
+      "The bundle was built for this trial and lies on the author's machine. PPC has not released it, so nobody else can repeat this run.",
+      "The lockfile pins no bundle. A released bundle needs a run of its own."
+     ],
+     "control_required": false,
+     "inputs": {
+      "implementation": [
+       "apps/twin/backend/twin/app.py",
+       "apps/twin/backend/twin/sync.py",
+       "apps/twin/backend/twin/world_bundle.py",
+       "apps/twin/backend/twin/world_bundle_consumer.py",
+       "scripts/open_world_bundle.py"
+      ],
+      "harness": [],
+      "requirements": [
+       "data/upstream/world-bundle/README.md"
+      ],
+      "configuration": [
+       "data/scenario/manifest.json",
+       "data/scenario/scenario-config.json",
+       "data/upstream/world-bundle/lock.json",
+       "data/upstream/world-bundle/parity_vectors.json"
+      ]
+     }
+    }
+   }
+  }
+ }
+}
