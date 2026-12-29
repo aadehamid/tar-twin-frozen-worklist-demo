@@ -38,9 +38,9 @@ def visible_receipts(header: bool, point: bool) -> bool:
 
     post: __return__ == (header and point)
     """
-    series = {"published_at_utc": DATES[0], "points": [{"published_at_utc": DATES[1]}]}
+    series = dict(_MAIN, points=[_MAIN["points"][1]])
     dates = frozenset(d for d, include in zip(DATES[:2], (header, point)) if include)
-    result = _delivered_row(series, "ot", dates)
+    result = _delivered_row(series, "ot", dates, instant(DATES[1]))
     return bool(result and result["points"])
 
 
