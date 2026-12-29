@@ -40,19 +40,28 @@ def _parse_aware_utc(raw: Any) -> datetime | None:
         return None
 
 
-def _delivered_row(row: dict, dataset: str, issues: frozenset[str]) -> dict | None:
+def _delivered_row(row: dict, dataset: str, issues: frozenset[str], cutoff: datetime) -> dict | None:
+    """A received child cannot authorize its parent or advance the observation clock."""
+    if row.get("published_at_utc") not in issues:
+        return None
     if dataset == "ot":
-        if row.get("published_at_utc") not in issues:
-            return None
-        row = {**row, "points": [p for p in row["points"] if p.get("published_at_utc") in issues]}
+        row = {**row, "points": [p for p in row["points"]
+                                 if p.get("published_at_utc") in issues and instant(p["timestamp_utc"]) <= cutoff]}
         if row.get("assessment_published_at_utc") not in issues:
             for key in ("assessment_published_at_utc", "nii_rationale", "recommended_scope_action"):
                 row.pop(key, None)
-        return row
-    if row.get("_section") == "purchase_orders":
+    elif row.get("_section") == "purchase_orders":
+        ordered = _parse_aware_utc(row.get("ordered_at_utc"))
+        if ordered is None or ordered > cutoff:
+            return None
         events = [e for e in row["lifecycle_events"] if e["published_at_utc"] in issues]
-        return {**row, "lifecycle_events": events} if events else None
-    return row if row.get("published_at_utc") in issues else None
+        if not events:
+            return None
+        # ErpClient derives status from the delivered events. Never forward a later snapshot.
+        row = {**row, "lifecycle_events": events}
+        for key in ("status", "kitting_status", "status_published_at_utc"):
+            row.pop(key, None)
+    return row
 
 
 class ObservableClient:
@@ -210,7 +219,7 @@ class ObservableClient:
             ):
                 raise EvidenceUnavailable("Missing PPC record permissions")
             if not self.live or self.world:
-                record = _delivered_row(record, dataset, issues)
+                record = _delivered_row(record, dataset, issues, cutoff)
                 if record is None:
                     continue
             if section == "review_records" and record.get("event_id") != "TAR-5A-2028":

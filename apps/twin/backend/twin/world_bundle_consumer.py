@@ -9,24 +9,28 @@ changed file, with a forbidden token, or with the holdout split when the caller 
 returns the bytes that it checked, so nothing can change between the check and the use.
 
 A bundle does not hold the large Delta tables. It names each of those drops by a location and by the
-SHA-256 of the drop's own manifest, and ``check_drop`` checks a downloaded copy.
+SHA-256 of the drop's own manifest, and ``check_drop`` checks a downloaded copy. It returns the names of
+the files, because a table may not fit into memory. So keep the copy where no other program writes to it.
 
 ``conformance/parity_vectors.json`` in the bundle holds cases with their expected answers.
 ``vector_problems`` asks an adapter for its answer to every case. An adapter may bump its lockfile only
 when the list that comes back is empty. ``answer`` is the reference adapter.
 
 What the token scan does not see: text inside a compressed file, such as a Parquet page. The producer
-scans that content before it publishes, and the digest shows that nothing changed since.
+scans that content before it publishes, and the digest shows that nothing changed since. The folder that the
+caller names may itself be a link, and a file may have a second name elsewhere on the disk. Neither matters,
+because the content is what is checked.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Iterable, Mapping, NamedTuple, Optional, Sequence
+from typing import Any, BinaryIO, Callable, Iterable, Mapping, NamedTuple, Optional, Sequence
 
 MANIFEST = "observable_projection_manifest.json"
 MANIFEST_VERSION = "ppc-observable-projection/2"
@@ -114,14 +118,25 @@ def splits_allowed(splits: Sequence[str], evaluation: bool) -> bool:
 
 
 def _safe(path: Any) -> bool:
-    return isinstance(path, str) and path not in ("", MANIFEST) and "\\" not in path and ":" not in path and path == PurePosixPath(path).as_posix() \
+    return isinstance(path, str) and path not in ("", ".", MANIFEST) and "\\" not in path and ":" not in path and path == PurePosixPath(path).as_posix() \
         and not path.startswith("/") and not {"..", "."} & set(path.split("/"))
 
 
+def _is_sha256(text: Any) -> bool:
+    return isinstance(text, str) and _SHA256.fullmatch(text) is not None
+
+
+def _of_the_holdout(*names: str) -> bool:
+    """True when a name of a file or a place has the name of the split that is kept back, in any letter case."""
+    return any(HOLDOUT in name.casefold() for name in names)
+
+
 def _entries(listed: Any) -> dict[str, dict[str, Any]]:
-    """Return the file list as ``{path: entry}``."""
+    """Return the file list as ``{path: entry}``. ``True`` and ``14.0`` are no numbers of bytes."""
     if not isinstance(listed, list) or not all(isinstance(entry, dict) and FILE_KEYS <= set(entry) and _safe(entry["path"]) for entry in listed):
         raise BundleRefused("the file list has an entry without its keys or with an unsafe path")
+    if not all(type(entry["bytes"]) is int and _is_sha256(entry["sha256"]) for entry in listed):
+        raise BundleRefused("the file list has an entry whose size is no whole number or whose SHA-256 has another form")
     entries = {entry["path"]: entry for entry in listed}
     # Two names that differ by letter case only are one file on Windows and on a Mac.
     if len({path.casefold() for path in entries}) != len(listed):
@@ -130,12 +145,12 @@ def _entries(listed: Any) -> dict[str, dict[str, Any]]:
 
 
 def _on_disk(root: Path) -> set[str]:
-    """Return the name of each file below a folder. A link is refused, because its content lies elsewhere."""
+    """Return the name of each file and of each empty folder below a folder. A link is refused, because its content lies elsewhere."""
     names = set()
     for path in root.rglob("*"):
         if path.is_symlink():
             raise BundleRefused(f"{path.relative_to(root).as_posix()} is a link")
-        if not path.is_dir():
+        if not path.is_dir() or not any(path.iterdir()):
             names.add(path.relative_to(root).as_posix())
     return names
 
@@ -146,13 +161,22 @@ def _complete(root: Path, wanted: Iterable[str]) -> None:
         raise BundleRefused(f"missing files: {sorted(names - found)[:3]}, files that no list names: {sorted(found - names)[:3]}")
 
 
+def _open(root: Path, name: str) -> BinaryIO:
+    """Open a file for reading. A link that took its place since the list was made is not followed, where the system can tell."""
+    try:
+        return os.fdopen(os.open(root / name, os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)), "rb")
+    except OSError as error:
+        raise BundleRefused(f"{name} cannot be read: {error.strerror}") from None
+
+
 def _pinned(root: Path, name: str, expected: Any) -> Any:
     """Read a manifest whose digest the caller knows."""
-    if not isinstance(expected, str) or not _SHA256.fullmatch(expected):
+    if not _is_sha256(expected):
         raise BundleRefused("the expected SHA-256 of the manifest is needed, as 64 small hexadecimal digits")
     if (root / name).is_symlink() or not (root / name).is_file():
         raise BundleRefused(f"there is no {name}")
-    data = (root / name).read_bytes()
+    with _open(root, name) as file:
+        data = file.read()
     if _sha256(data) != expected:
         raise BundleRefused(f"{name} has the SHA-256 {_sha256(data)}, and {expected} is expected")
     found = forbidden_tokens(data)
@@ -196,10 +220,14 @@ def manifest_problems(manifest: Any, evaluation: bool = False) -> list[str]:
                 problems.append(f"{name}: no list of drops")
                 continue
             for drop in drops:
-                if not isinstance(drop, dict) or set(drop) != DROP_KEYS or not isinstance(drop["manifest_sha256"], str) or not _SHA256.fullmatch(drop["manifest_sha256"]):
-                    problems.append(f"{name}: a drop without its location, its split or the SHA-256 of its manifest")
+                if not isinstance(drop, dict) or set(drop) != DROP_KEYS or not _is_sha256(drop["manifest_sha256"]) or not _safe(drop["manifest"]) or not isinstance(drop["location"], str) or not drop["location"].strip():
+                    problems.append(f"{name}: a drop without its location, its split or the name and the SHA-256 of its manifest")
                 elif drop["split"] not in (splits if isinstance(splits, list) else ()):
                     problems.append(f"{name}: a drop of the split {drop['split']!r}, which the manifest does not name")
+                elif _of_the_holdout(drop["location"], drop["manifest"]) and evaluation is not True:
+                    problems.append(f"{name}: a drop whose location or manifest belongs to {HOLDOUT}")
+        elif not isinstance(part["reason"], str) or not part["reason"].strip():
+            problems.append(f"{name}: no reason why it has no data")
     listed = [entry.get("path") for entry in manifest["files"] if isinstance(entry, dict)] if isinstance(manifest["files"], list) else []
     if sorted(held) != sorted(map(str, listed)):
         problems.append("the slices and the file list name different files, or a file belongs to two slices")
@@ -217,35 +245,50 @@ def open_bundle(folder: Path | str, expected_manifest_sha256: str, *, evaluation
     _complete(root, {*entries, MANIFEST})
     files = {}
     for path, entry in entries.items():
-        data = (root / path).read_bytes()
+        with _open(root, path) as file:
+            data = file.read()
         if len(data) != entry["bytes"] or _sha256(data) != entry["sha256"]:
             raise BundleRefused(f"{path} has changed")
         found = [*forbidden_tokens(path.encode("utf-8")), *forbidden_tokens(data)]
         if found:
             raise BundleRefused(f"{path} holds {found}")
-        if HOLDOUT in path and evaluation is not True:
+        if _of_the_holdout(path) and evaluation is not True:
             raise BundleRefused(f"{path} belongs to {HOLDOUT}")
         files[path] = data
     return Bundle(manifest, files)
 
 
 def check_drop(folder: Path | str, drop: Mapping[str, Any], *, evaluation: bool = False) -> list[Path]:
-    """Check a downloaded drop that a bundle names and return its files, or raise ``BundleRefused``."""
+    """Check a downloaded drop that a bundle names and return its files, or raise ``BundleRefused``.
+
+    The scan for forbidden tokens reads the file names and the JSON files. The producer reads the Parquet files.
+    """
+    if set(drop) != DROP_KEYS or not _safe(drop["manifest"]) or not isinstance(drop["location"], str):
+        raise BundleRefused("a drop has a location, a split, and the name and the SHA-256 of its manifest")
     if not splits_allowed([drop["split"]], evaluation):
         raise BundleRefused(f"the split {drop['split']!r} needs the evaluation flag or is unknown")
+    if _of_the_holdout(drop["location"], drop["manifest"]) and evaluation is not True:
+        raise BundleRefused(f"the location or the manifest of the drop belongs to {HOLDOUT}")
     root = Path(folder)
     manifest = _pinned(root, drop["manifest"], drop["manifest_sha256"])
-    if manifest.get("split") != drop["split"]:
-        raise BundleRefused(f"the drop is of the split {manifest.get('split')!r}, and the bundle names {drop['split']!r}")
-    entries = _entries(manifest["files"])
+    if not isinstance(manifest, dict) or manifest.get("split") != drop["split"]:
+        raise BundleRefused(f"the manifest of the drop is not of the split {drop['split']!r}, which the bundle names")
+    entries = _entries(manifest.get("files"))
     _complete(root, {*entries, drop["manifest"]})
     for path, entry in entries.items():
-        with (root / path).open("rb") as file:
-            digest = hashlib.sha256()
+        if _of_the_holdout(path) and evaluation is not True:
+            raise BundleRefused(f"{path} belongs to {HOLDOUT}")
+        digest, size, text = hashlib.sha256(), 0, path.encode("utf-8") + b"\n"
+        with _open(root, path) as file:
             while piece := file.read(1 << 20):
                 digest.update(piece)
-        if (root / path).stat().st_size != entry["bytes"] or digest.hexdigest() != entry["sha256"]:
+                size += len(piece)
+                text += piece if path.casefold().endswith((".json", ".jsonl")) else b""
+        if size != entry["bytes"] or digest.hexdigest() != entry["sha256"]:
             raise BundleRefused(f"{path} has changed")
+        found = forbidden_tokens(text)
+        if found:
+            raise BundleRefused(f"{path} holds {found}")
     return [root / path for path in entries]
 
 
@@ -264,7 +307,12 @@ def micros(text: Any) -> Optional[int]:
 
 
 def visibility(delivered: Optional[int], ingested: Optional[int], cutoff: int) -> str:
-    """Return what a reader sees of a record at the cutoff. Only a record that was ingested by then is ``VISIBLE``."""
+    """Return what a reader sees of a record at the cutoff. Only a record that was ingested by then is ``VISIBLE``.
+
+    A record that was ingested before its delivery, or without one, is ``REFUSED``.
+    """
+    if ingested is not None and (delivered is None or ingested < delivered):
+        return REFUSED
     if delivered is not None and ingested is not None and delivered <= ingested <= cutoff:
         return VISIBLE
     if delivered is None or delivered > cutoff:
@@ -277,23 +325,37 @@ def grant_in_force(recorded: int, start: int, end: Optional[int], revoked: Optio
     return recorded <= cutoff and start <= cutoff and (end is None or cutoff < end) and (revoked is None or cutoff < revoked)
 
 
+def _key(text: Any) -> Any:
+    """Return a text without its outer spaces and its letter case. Anything else stays as it is."""
+    return text.strip().casefold() if isinstance(text, str) else text
+
+
 def _same(pattern: str, value: str) -> bool:
-    return pattern.strip().casefold() in ("*", value.strip().casefold())
+    return _key(pattern) in ("*", _key(value))
 
 
 def access(grants: Any, person: Any, roles: Any, action: Any, resource: Any, channel: Any, cutoff: Any) -> str:
-    """Answer ``ALLOW`` or ``DENY``. Nothing allows by itself, a ``DENY`` wins, and a grant that cannot be read denies everything."""
+    """Answer ``ALLOW`` or ``DENY``. Nothing allows by itself, a ``DENY`` wins, and a grant that cannot be read denies everything.
+
+    A grant that allows is read strictly: with other spaces or letters in its kind, or with outer spaces in a name, it opens nothing.
+    A grant that denies is read loosely, so such a spelling does not make it miss.
+    """
     at = micros(cutoff)
     asked = (person, action, resource, channel)
-    if at is None or not isinstance(grants, list) or not isinstance(roles, list) or not all(isinstance(text, str) and text.strip() == text and text not in ("", "*", UNRESOLVED) for text in (*asked, *roles)):
+    if at is None or not isinstance(grants, list) or not isinstance(roles, list) or not all(isinstance(text, str) and text.strip() == text and _key(text) not in ("", "*", _key(UNRESOLVED)) for text in (*asked, *roles)):
         return DENY
     allowed = False
     for grant in grants:
-        if not isinstance(grant, dict) or grant.get("record_kind") != "ACCESS_GRANT":
+        if not isinstance(grant, dict):
+            return DENY
+        allows = grant.get("effect") == ALLOW
+        if grant.get("record_kind") != "ACCESS_GRANT" and (allows or _key(grant.get("record_kind")) != "access_grant"):
             continue  # A Release Authorization and an Operational Permit give no access.
         principal, revocation = grant.get("principal"), grant.get("revocation")
         if set(grant) != _GRANT_KEYS or not isinstance(principal, dict) or not all(isinstance(grant[key], str) for key in ("action", "resource", "channel")) or not isinstance(principal.get("id"), str):
             return DENY
+        if allows and any(name != name.strip() for name in (principal["id"], grant["action"], grant["resource"], grant["channel"])):
+            continue
         clocks = [micros(grant["recorded_at_utc"]), micros(grant["valid_from_utc"])]
         end = None if grant["valid_until_utc"] is None else micros(grant["valid_until_utc"])
         revoked = None
@@ -304,14 +366,19 @@ def access(grants: Any, person: Any, roles: Any, action: Any, resource: Any, cha
             revoked = max(stops)  # A revocation counts from the later of the two, so nobody loses access in the past.
         if None in clocks or (end is None and grant["valid_until_utc"] is not None):
             return DENY
-        names = [person] if principal.get("kind") == "PERSON" else roles if principal.get("kind") == "ROLE" else None
+        kind = principal.get("kind")
+        if not allows and isinstance(kind, str):
+            kind = kind.strip().upper()
+        names = [person] if kind == "PERSON" else roles if kind == "ROLE" else None
         if names is None:
+            if allows:
+                continue
             return DENY
-        named = principal["id"].strip().casefold() in {name.casefold() for name in names}
+        named = _key(principal["id"]) in {_key(name) for name in names}
         covers = all(_same(grant[key], value) for key, value in (("action", action), ("resource", resource), ("channel", channel)))
         if not named or not covers or not grant_in_force(clocks[0], clocks[1], end, revoked, at):
             continue
-        if grant["effect"] != ALLOW:
+        if not allows:
             return DENY
         allowed = True
     return ALLOW if allowed else DENY
@@ -320,13 +387,16 @@ def access(grants: Any, person: Any, roles: Any, action: Any, resource: Any, cha
 def resolve_tag(assertions: Any, source_system: Any, source_namespace: Any, native_id: Any, at: Any) -> str:
     """Return the canonical name of a native one, or ``UNRESOLVED``. Two meanings, a retired name and a near name give no answer."""
     when = micros(at)
-    if when is None or not isinstance(assertions, list):
+    if when is None or not isinstance(assertions, list) or not all(isinstance(name, str) and name.strip() for name in (source_system, source_namespace, native_id)):
         return UNRESOLVED
     meanings = set()
     for assertion in assertions:
+        if not isinstance(assertion, dict):
+            return UNRESOLVED
         if (assertion.get("source_system"), assertion.get("source_namespace"), assertion.get("native_id")) != (source_system, source_namespace, native_id):
             continue
-        if assertion.get("status") not in ("ACCEPTED", "CONFLICT"):
+        identifies = assertion.get("mapping_relation") in ("ppcb:identifies", "skos:exactMatch")
+        if assertion.get("status") != "CONFLICT" and not (assertion.get("status") == "ACCEPTED" and identifies):
             continue
         start, until = micros(assertion.get("valid_from_utc")), assertion.get("valid_to_utc", "")
         end = None if until is None else micros(until)
@@ -337,8 +407,7 @@ def resolve_tag(assertions: Any, source_system: Any, source_namespace: Any, nati
         meaning = assertion.get("canonical_ref")
         if assertion["status"] == "CONFLICT" or not isinstance(meaning, str) or not meaning.strip():
             return UNRESOLVED
-        if assertion.get("mapping_relation") in ("ppcb:identifies", "skos:exactMatch"):
-            meanings.add(meaning)
+        meanings.add(meaning)
     return meanings.pop() if len(meanings) == 1 else UNRESOLVED
 
 
@@ -354,8 +423,8 @@ def _sunday(year: int, month: int, number: int) -> int:
 
 
 def chicago(text: Any) -> list[Any] | str:
-    """Return ``[wall time with its offset, fold]`` for a UTC instant from 2007 on. The second 01:00 hour of a November Sunday has fold 1."""
-    if micros(text) is None or int(text[:4]) < 2007:
+    """Return ``[wall time with its offset, fold]`` for a UTC instant from 2007 to 9998. The second 01:00 hour of a November Sunday has fold 1."""
+    if micros(text) is None or not 2007 <= int(text[:4]) <= 9998:
         return REFUSED
     instant = datetime.fromisoformat(text[:-1])
     year = instant.year

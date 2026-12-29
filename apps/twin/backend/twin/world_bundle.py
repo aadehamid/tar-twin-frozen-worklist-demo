@@ -8,7 +8,7 @@ Check the publisher's projections against each other. The old workshop archives 
 authority over the values in a newly issued history.
 
 world_bundle_consumer.py is a verbatim copy of the file that PPC gives to its readers. Do not edit
-it: take a new copy with a new bundle.
+it locally. Use the exact publisher file and its corresponding shared cases.
 """
 from __future__ import annotations
 
@@ -142,12 +142,15 @@ def _check_projections(held: dict) -> OutageValue:
 
 def _observable_entries(manifest: dict) -> dict:
     """Refuse restricted paths before opening a payload locally or asking PPC for it."""
+    splits = manifest.get("splits") if isinstance(manifest, dict) else None
+    if isinstance(splits, list) and not all(isinstance(split, str) for split in splits):
+        raise consumer.BundleRefused("Each split must be a name")
     problems = consumer.manifest_problems(manifest)
     if problems:
         raise consumer.BundleRefused("; ".join(problems))
     entries = consumer._entries(manifest["files"])
     for name in entries:
-        if consumer.HOLDOUT in name or consumer.forbidden_tokens(name.encode("utf-8")):
+        if consumer.HOLDOUT in name.casefold() or consumer.forbidden_tokens(name.encode("utf-8")):
             raise consumer.BundleRefused("A restricted file is outside the observable bundle")
     return entries
 
@@ -166,7 +169,12 @@ def _read_unit5a(folder: Path, digest: str, version: str | None) -> Unit5A:
     missing = [name for name in wanted if name not in files]
     if missing:
         raise consumer.BundleRefused(f"the bundle has no {missing}")
-    wrong = consumer.vector_problems(consumer.read_json(files[consumer.VECTORS]))
+    vectors = consumer.read_json(files[consumer.VECTORS])
+    cases = vectors.get("cases") if isinstance(vectors, dict) else None
+    if isinstance(cases, list) and any(not isinstance(case, dict) or not isinstance(case.get("id"), str)
+                                       or not isinstance(case.get("kind"), str) for case in cases):
+        raise consumer.BundleRefused("Each shared case needs a text ID and kind")
+    wrong = consumer.vector_problems(vectors)
     if wrong:
         raise consumer.BundleRefused(f"this reader answers a shared case wrongly: {wrong[:3]}")
     held = {name: consumer.read_json(files[name]) for name in PROJECTIONS}

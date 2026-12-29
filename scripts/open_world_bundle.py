@@ -28,6 +28,12 @@ def main(arguments: list[str] | None = None) -> int:
     except (world_bundle.consumer.BundleRefused, OSError) as error:
         print("Unit 5A bundle refused." if given.check_only else f"refused: {error}", file=sys.stderr)
         return 1
+    except Exception:
+        # A traceback can include private data. Keep a broken check distinct from a normal refusal.
+        if not given.check_only:
+            raise
+        print("Unit 5A bundle check failed.", file=sys.stderr)
+        return 2
     if given.check_only:
         print("Unit 5A bundle verified.")
         return 0

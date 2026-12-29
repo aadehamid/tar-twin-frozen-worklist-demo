@@ -69,6 +69,87 @@ class BundleCase(unittest.TestCase):
 
 
 class BothWaysTest(BundleCase):
+    def test_text_does_not_grant_a_role(self) -> None:
+        self.refuse_both(self.publish(principal_scope={"tar_p6": "Test engineer"}), "Invalid Unit 5A tar_p6 scope")
+        self.files[WORKFORCE]["allowed_roles"][0]["canonical_roles"] = "Test engineer"
+        self.refuse_both(self.publish(), "Invalid Unit 5A workforce role")
+        self.files = unit5a()
+        self.files[OT]["catalyst"]["allowed_roles"] = "Planner"
+        self.refuse_both(self.publish(), "Invalid Unit 5A catalyst roles")
+
+    def test_the_earlier_clock_limits_planning_staffing_and_operating_records(self) -> None:
+        from twin.telemetry_iow import OtHistorianClient
+        from world_bundle_example import planning_files
+
+        self.files = planning_files()
+        # Publish economics with the schedule so a late issue is distinguishable from the static LP document.
+        plan = self.files[SCHEDULE]
+        plan["economics"]["published_at_utc"] = plan["published_at_utc"]
+        for world in self.both_ways(self.publish(observable_cutoff="2028-03-14T23:59:59.999999Z")):
+            client = OtHistorianClient(data_dir=REPO_ROOT / "data", world=world)
+            self.assertFalse(client.rows("schedule", "T-0"))
+            self.assertIsNone(client.economics()["ppc_lp_lpo_cents_per_day"])
+            self.assertTrue(client.people("T-0"))
+            self.assertFalse(client.people("T-3"))
+            age = client.process_basis("T-0")["catalyst_aging"]
+            self.assertIsNone(age["current_wabt_c"])
+            self.assertIsNone(age["remaining_run_hours"])
+            self.assertIsNotNone(client.process_basis("T-1")["catalyst_aging"]["remaining_run_hours"])
+        # A receipt at the exact cutoff counts. An earlier request still excludes it.
+        world = open_unit5a(self.folder, self.publish(observable_cutoff="2028-03-15T00:00:00.000000Z"))
+        client = OtHistorianClient(data_dir=REPO_ROOT / "data", world=world)
+        self.assertTrue(client.sections("schedule", "T-0")["activities"])
+        self.assertEqual(client.economics("T-0")["planned_duration_days"], 28)
+        self.assertIsNone(client.economics("T-1")["planned_duration_days"])
+
+    def test_the_cutoff_applies_to_the_order_and_each_event(self) -> None:
+        from twin.job_packs_erp import ErpClient
+        from world_bundle_example import planning_files
+
+        self.files = planning_files()
+        late, early = self.files[ERP]["purchase_orders"][:2]
+        # A receipt for an earlier event cannot publish its parent order.
+        late["published_at_utc"] = "2028-03-28T00:00:00Z"
+        ceiling = "2028-01-31T23:59:59.999999Z"
+        for world in self.both_ways(self.publish(observable_cutoff=ceiling)):
+            erp = ErpClient(data_dir=REPO_ROOT / "data", world=world)
+            orders = {p["po_number"]: p for p in erp.get_materials_readiness()["purchase_orders"]}
+            self.assertNotIn(late["po_number"], orders, "order published after the export cutoff")
+            self.assertEqual(orders[early["po_number"]]["status_as_of_utc"],
+                             early["lifecycle_events"][0]["published_at_utc"])
+            row = next(p for p in erp.sections("erp", "T-0")["purchase_orders"]
+                       if p["po_number"] == early["po_number"])
+            self.assertEqual(row["lifecycle_events"], early["lifecycle_events"][:1])
+            for field in ("status", "kitting_status", "status_published_at_utc"):
+                self.assertNotIn(field, row, "snapshot exposed an unavailable order status")
+
+    def test_late_order_or_unreceipted_header_is_unavailable(self) -> None:
+        from twin.job_packs_erp import ErpClient
+        from world_bundle_example import planning_files
+
+        self.files = planning_files()
+        late, missing, early = self.files[ERP]["purchase_orders"][:3]
+        late["ordered_at_utc"] = "2028-04-01T00:00:00Z"
+        missing["published_at_utc"] = "2027-04-01T00:00:01Z"
+        for world in self.both_ways(self.publish(observable_cutoff="2028-03-31T23:59:59.999999Z")):
+            erp = ErpClient(data_dir=REPO_ROOT / "data", world=world)
+            orders = {p["po_number"] for p in erp.get_materials_readiness()["purchase_orders"]}
+            self.assertIn(early["po_number"], orders)
+            self.assertNotIn(late["po_number"], orders, "order placed after the export cutoff")
+            self.assertNotIn(missing["po_number"], orders, "order header has no receipt")
+
+    def test_receipt_cannot_advance_the_observation_date(self) -> None:
+        from twin.telemetry_iow import OtHistorianClient
+
+        stream = self.files[OT]["asset_streams"][0]
+        stream["points"][-1]["published_at_utc"] = stream["published_at_utc"]
+        for world in self.both_ways(self.publish(observable_cutoff="2028-03-31T23:59:59.999999Z")):
+            client = OtHistorianClient(data_dir=REPO_ROOT / "data", world=world)
+            for month, last in (("T-0", "T-1"), ("T-3", "T-3")):
+                with self.subTest(month=month):
+                    rows = client.rows("ot", month)
+                    self.assertEqual(rows[0]["points"][-1]["month_label"], last, "future observation returned")
+
     def test_a_sound_bundle_is_the_same_both_ways(self) -> None:
         folder, live = self.both_ways(self.publish())
         self.assertEqual(folder, live)
@@ -77,7 +158,7 @@ class BothWaysTest(BundleCase):
 
     def test_receipt_keys_are_exact_in_both_modes(self) -> None:
         self.files[OT]["asset_streams"][0]["points"][-1]["published_at_utc"] = "2028-04-01T00:00:00.000000Z"
-        self.refuse_both(self.publish(), "publication key")
+        self.refuse_both(self.publish(), "stream publication key")
 
     def test_order_status_publication_key_is_exact_in_both_modes(self) -> None:
         from world_bundle_example import planning_files
@@ -107,10 +188,21 @@ class BothWaysTest(BundleCase):
         self.publish(world_version="another")
         self.refuse_both(digest, "has the SHA-256|another bundle than the pinned one")
 
+    def test_restricted_file_is_refused_before_any_payload_read(self) -> None:
+        name = OTHER.replace("not_read_here", consumer.HOLDOUT.upper())
+        self.files[name] = self.files.pop(OTHER)
+        digest = self.publish()
+        with self.assertRaisesRegex(Refused, "A restricted file is outside the observable bundle"):
+            open_unit5a(self.folder, digest)
+        with Server(self.folder) as server:
+            with self.assertRaisesRegex(Refused, "A restricted file is outside the observable bundle"):
+                open_live_unit5a(server.address, TOKEN, digest)
+        self.assertEqual([path for _, path, _ in server.asked], ["/" + consumer.MANIFEST])
+
     def test_a_missing_file_is_refused(self) -> None:
         digest = self.publish()
         (self.folder / OTHER).unlink()
-        self.refuse_both(digest, "not_read_here")
+        self.refuse_both(digest, r"(missing files: .*|PPC answers 404 for )projections/ice_ot_l0/not_read_here\.json")
 
     def test_a_forbidden_word_is_refused(self) -> None:
         for word in consumer.OBSERVABLE_ONLY_FORBIDDEN_TOKENS:
@@ -121,13 +213,21 @@ class BothWaysTest(BundleCase):
     def test_the_months_that_are_kept_back_are_refused(self) -> None:
         self.refuse_both(self.publish(splits=["development", consumer.HOLDOUT]), "evaluation flag")
 
+    def test_invalid_split_and_case_keys_are_refused_by_the_named_guard(self) -> None:
+        self.refuse_both(self.publish(splits=[{}]), "Each split must be a name")
+        for field in ("id", "kind"):
+            self.files = unit5a()
+            self.files[consumer.VECTORS]["cases"][0][field] = []
+            with self.subTest(field=field):
+                self.refuse_both(self.publish(), "Each shared case needs a text ID and kind")
+
     def test_a_bundle_without_a_slice_is_refused(self) -> None:
         del self.files[ECONOMICS]
-        self.refuse_both(self.publish(), "the bundle has no")
+        self.refuse_both(self.publish(), r"the bundle has no .*outage_economics\.json")
 
     def test_a_bundle_with_a_case_that_this_reader_fails_is_refused(self) -> None:
         self.files[consumer.VECTORS]["cases"][0]["expected"] = "ANOTHER"
-        self.refuse_both(self.publish(), "answers a shared case wrongly")
+        self.refuse_both(self.publish(), "answers a shared case wrongly.*VIS-01")
 
 
 class LiveTest(BundleCase):
@@ -155,9 +255,10 @@ class LiveTest(BundleCase):
 
     def test_nothing_is_fetched_on_the_word_of_another_manifest(self) -> None:
         self.publish()
-        with Server(self.folder) as server, self.assertRaises(Refused):
+        with Server(self.folder) as server, self.assertRaises(Refused) as refusal:
             open_live_unit5a(server.address, TOKEN, "0" * 64)
         self.assertEqual(len(server.asked), 1, "a file was fetched on the word of another manifest")
+        self.assertEqual(str(refusal.exception), "PPC serves another bundle than the pinned one")
 
     def test_a_file_that_does_not_end_is_cut_off(self) -> None:
         digest = self.publish()
@@ -219,10 +320,12 @@ class OneUnit5ATest(BundleCase):
                       "2028-04-01T00:00Z", "2028-04-01T00:00:00Z ", "2028-02-31T00:00:00Z"):
             with self.subTest(stamp):
                 self.files[OT]["catalyst"]["published_at_utc"] = stamp
-                self.refuse("catalyst.*publication key")
+                self.refuse("catalyst publication key")
 
         invalid = "2027-04-01T00:00:00.000000Z"
-        for kind in ("stream", "assessment", "estimate", "schedule", "economics", "erp", "history", "nested"):
+        for kind, field in (("stream", "stream"), ("assessment", "stream assessment"), ("estimate", "catalyst"),
+                            ("schedule", SCHEDULE), ("economics", SCHEDULE), ("erp", ERP),
+                            ("history", OT), ("nested", OT)):
             self.files = unit5a()
             stream = self.files[OT]["asset_streams"][0]
             if kind == "stream":
@@ -242,7 +345,7 @@ class OneUnit5ATest(BundleCase):
             else:
                 self.files[ERP]["purchase_orders"] = [{"lifecycle_events": [{"published_at_utc": invalid}]}]
             with self.subTest(kind):
-                self.refuse("publication key")
+                self.refuse(f"{field} publication key")
 
     def test_observations_and_the_bundle_cutoff_are_instants(self) -> None:
         self.files[OT]["catalyst"]["points"][0]["timestamp_utc"] = "2027-04-01T00:00:00.000000Z"
@@ -254,15 +357,19 @@ class OneUnit5ATest(BundleCase):
             self.files = unit5a()
             self.files[name]["unit_id"] = "5B"
             with self.subTest(name):
-                self.refuse("Unit 5A")
+                self.refuse(f"Expected Unit 5A in {name}")
 
     def test_workforce_requires_a_read_only_unambiguous_mapping(self) -> None:
-        for key, value in (("craft_daily_caps", {"welder": True}), ("allowed_roles", [{"role": "Planner"}]),
-                           ("allowed_roles", self.files[WORKFORCE]["allowed_roles"] * 2), ("read_only", False)):
+        for key, value, guard in (
+            ("craft_daily_caps", {"welder": True}, "workforce limits"),
+            ("allowed_roles", [{"role": "Planner"}], "workforce role"),
+            ("allowed_roles", self.files[WORKFORCE]["allowed_roles"] * 2, "workforce role"),
+            ("read_only", False, "workforce view"),
+        ):
             self.files = unit5a()
             self.files[WORKFORCE][key] = value
             with self.subTest(key):
-                self.refuse("workforce")
+                self.refuse(guard)
 
     def test_invalid_catalyst_link_is_refused(self) -> None:
         for key, value in (("temperature_stream_id", "missing"), ("temperature_stream_id", "IOW-5A-R5101-WABT"),
@@ -271,37 +378,39 @@ class OneUnit5ATest(BundleCase):
             self.files = unit5a()
             self.files[OT]["catalyst"][key] = value
             with self.subTest(key, value=value):
-                self.refuse("catalyst")
+                self.refuse("catalyst publication key" if key == "published_at_utc" else "catalyst identity")
 
     def test_invalid_estimate_is_refused(self) -> None:
-        for key, value in (("remaining_run_hours", -1), ("remaining_run_hours", True), ("elapsed_run_hours", -5),
-                           ("month_label", "T-3"), ("timestamp_utc", "2028-04-02T00:00:00Z"),
-                           ("published_at_utc", "2028-04-01T00:00:00")):
+        for key, value, guard in (
+            ("remaining_run_hours", -1, "remaining_run_hours"), ("remaining_run_hours", True, "remaining_run_hours"),
+            ("elapsed_run_hours", -5, "elapsed_run_hours"), ("month_label", "T-13", "month"),
+            ("timestamp_utc", "2028-04-02T00:00:00Z", "observation"),
+            ("published_at_utc", "2028-04-01T00:00:00", "publication key"),
+        ):
             self.files = unit5a()
             self.files[OT]["catalyst"]["points"][-1][key] = value
             with self.subTest(key):
-                self.refuse("catalyst")
+                self.refuse(f"catalyst {guard}")
         self.files = unit5a()
-        self.files[OT]["catalyst"]["points"] *= 2
-        self.refuse("catalyst")
+        # Duplicate only the month, keeping its timestamp valid so the observation guard cannot mask it.
+        points = self.files[OT]["catalyst"]["points"]
+        points.append(points[-1].copy())
+        self.refuse("catalyst month")
 
     def test_ambiguous_or_inconsistent_readings_are_refused(self) -> None:
-        for key, value in (("equipment_tag", "R-5101"), ("instrument_tag", "TT-5221"), ("unit", "ppmw"),
-                           ("opc_ua_tag", "REFA.DHT.TT_5221.PV"), ("stream_id", "IOW-5A-R5101-WABT"),
-                           ("value_basis", "OBSERVED"), ("allowed_roles", "Planner")):
+        for key, value, guard in (
+            ("equipment_tag", "R-5101", "identity"), ("instrument_tag", "TT-5221", "identity"),
+            ("unit", "ppmw", "identity"), ("opc_ua_tag", "REFA.DHT.TT_5221.PV", "tag"),
+            ("stream_id", "IOW-5A-R5101-WABT", "identity"), ("value_basis", "OBSERVED", "basis"),
+            ("allowed_roles", "Planner", "roles"),
+        ):
             self.files = unit5a()
             self.files[OT]["asset_streams"][0][key] = value
             with self.subTest(key):
-                self.refuse("stream")
-        for key, value in (("value", True), ("value", 9999), ("published_at_utc", "bad"),
-                           ("month_label", "T-13"), ("monthly_excursion_hours", -1)):
-            self.files = unit5a()
-            self.files[OT]["asset_streams"][0]["points"][-1][key] = value
-            with self.subTest(key):
-                self.refuse("stream")
+                self.refuse(f"stream {guard}")
         self.files = unit5a()
         self.files[OT]["asset_streams"] *= 2
-        self.refuse("stream")
+        self.refuse("stream identifier")
 
     def test_stream_evidence_has_the_right_basis_status_and_reason(self) -> None:
         for index, basis in ((0, "DERIVED_FROM_WORLD_MODEL"), (1, "WORLD_MODEL"), (2, "DERIVED_FROM_WORLD_MODEL")):
@@ -309,22 +418,26 @@ class OneUnit5ATest(BundleCase):
             self.files[OT]["asset_streams"][index]["value_basis"] = basis
             with self.subTest(index=index):
                 self.refuse("stream basis")
-        for key, value in (("iow_status", "unknown"), ("iow_status", True), ("not_established_reason", [1]),
-                           ("monthly_excursion_hours", 10**500)):
+        for key, value, guard in (
+            ("value", True, "reading"), ("value", 9999, "reading"), ("published_at_utc", "bad", "publication key"),
+            ("month_label", "T-13", "month"), ("monthly_excursion_hours", -1, "hours"),
+            ("iow_status", "unknown", "status"), ("iow_status", True, "status"),
+            ("not_established_reason", [1], "reason"), ("monthly_excursion_hours", 10**500, "hours"),
+        ):
             self.files = unit5a()
             self.files[OT]["asset_streams"][0]["points"][-1][key] = value
             with self.subTest(key=key):
-                self.refuse("stream")
+                self.refuse(f"stream {guard}")
 
     def test_wrong_event_or_inconsistent_planned_window_is_refused(self) -> None:
         self.files[ECONOMICS]["event_id"] = "TAR-5A-2025"
-        self.refuse("turnaround")
+        self.refuse("Expected the Unit 5A site and turnaround")
         self.files = unit5a()
         self.files[SCHEDULE].update(total_shifts=5, shift_hours=12)
-        self.refuse("planned")
+        self.refuse("scheduled shifts disagree with the planned outage duration")
         self.files = unit5a()
         self.files[WORKFORCE]["view"] = "other-plant"
-        self.refuse("workforce")
+        self.refuse("workforce view")
 
     def test_no_estimate_is_a_valid_gap(self) -> None:
         del self.files[OT]["catalyst"]
@@ -404,6 +517,34 @@ class LockTest(BundleCase):
         with mock.patch("httpx.Client.send", side_effect=AssertionError("unexpected request")):
             with self.assertRaisesRegex(Refused, "not the copy"):
                 open_live_unit5a("https://ppc.example", TOKEN, digest, upstream=root)
+
+    def test_reader_and_cases_match_ppc_merge_3cb74276(self) -> None:
+        # Bind the publisher's files independently of the mutable application lock and each other.
+        cases = (LOCK / "parity_vectors.json").read_bytes()
+        self.assertEqual(hashlib.sha256(cases).hexdigest(),
+                         "811a825e54186529f67d073eed6aa3a5e82998e3410890f6843e7e91995cd003")
+        self.assertEqual(hashlib.sha256(Path(consumer.__file__).read_bytes()).hexdigest(),
+                         "88990244a5b2c39d52fbd6496fc64c213fbe23bd48b837074893d0be13c2b26b")
+        self.assertEqual(len(json.loads(cases)["cases"]), 95)
+
+    def test_ill_typed_inputs_keep_the_publisher_answers(self) -> None:
+        cases = {c["id"]: c for c in self.files[consumer.VECTORS]["cases"]}
+        for name, key, value, expected in (
+            ("ACC-01", "roles", cases["ACC-01"]["given"]["roles"][0], "DENY"),
+            ("ACC-01", "person", 3, "DENY"),
+            ("ACC-01", "grants", [False], "DENY"),
+            ("TAG-01", "assertions", [False], "UNRESOLVED"),
+            ("VIS-01", "ingested_at_utc", True, "REFUSED"),
+            ("CTS-01", "millibbl", False, "REFUSED"),
+            ("CHI-01", "utc", [], "REFUSED"),
+            ("SPL-01", "evaluation", "true", "REFUSED"),
+        ):
+            case = cases[name]
+            given = {**case["given"], key: value}
+            if name == "SPL-01":
+                given["splits"] = ["r25_holdout"]
+            with self.subTest(name=name, key=key):
+                self.assertEqual(consumer.answer({**case, "given": given}), expected)
 
     def test_the_repository_holds_a_sound_lock_and_no_bundle(self) -> None:
         lock = json.loads((LOCK / "lock.json").read_bytes())
@@ -519,8 +660,9 @@ class StartTest(BundleCase):
         from fastapi.testclient import TestClient
         from twin.app import create_app
 
-        with mock.patch.dict("os.environ", {"WORLD_BUNDLE_DIR": str(self.folder)}), self.assertRaises(Refused):
-            create_app()
+        with mock.patch.dict("os.environ", {"WORLD_BUNDLE_DIR": str(self.folder)}):
+            with self.assertRaisesRegex(Refused, "no bundle is pinned"):
+                create_app()
         client = TestClient(create_app())
         self.assertEqual(client.get("/api/v1/world-bundle").json(), {"mode": "not_established", "bundle_version": None, "world_version": None})
         self.assertEqual(client.get("/api/v1/scenario/config").json()["workshop_default_lpo_provenance"], "SCENARIO_ASSUMPTION")
@@ -704,6 +846,18 @@ class CommandTest(BundleCase):
         self.assertEqual((code, out.strip(), err), (0, "Unit 5A bundle verified.", ""))
         code, out, err = self.run_command("--sha256", "0" * 64, "--check-only")
         self.assertEqual((code, out, err.strip()), (1, "", "Unit 5A bundle refused."))
+
+    def test_check_only_handles_invalid_case_keys_and_splits_without_a_traceback(self) -> None:
+        expected = (1, "", "Unit 5A bundle refused.\n")
+        self.assertEqual(self.run_command("--sha256", self.publish(splits=[{}]), "--check-only"), expected)
+        self.files[consumer.VECTORS]["cases"][0]["id"] = ["invalid"]
+        self.assertEqual(self.run_command("--sha256", self.publish(), "--check-only"), expected)
+
+    def test_an_unexpected_check_only_failure_is_private_and_distinct(self) -> None:
+        with mock.patch.object(world_bundle, "open_unit5a", side_effect=RuntimeError("private detail")):
+            self.assertEqual(self.run_command("--check-only"), (2, "", "Unit 5A bundle check failed.\n"))
+            with self.assertRaisesRegex(RuntimeError, "private detail"):
+                self.run_command()
 
     def test_the_command_refuses_without_a_traceback(self) -> None:
         self.publish()

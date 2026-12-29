@@ -49,7 +49,7 @@ CONTROLS = (
             "split in (*OPEN_SPLITS, HOLDOUT) for split",
             "BothWaysTest.test_the_months_that_are_kept_back_are_refused", "Expected refusal for evaluation flag"),
     Control("shared-cases-not-asked", READER,
-            "    wrong = consumer.vector_problems(consumer.read_json(files[consumer.VECTORS]))\n", "    wrong: list[str] = []\n",
+            "    wrong = consumer.vector_problems(vectors)\n", "    wrong: list[str] = []\n",
             "BothWaysTest.test_a_bundle_with_a_case_that_this_reader_fails_is_refused", "the bundle was opened"),
     Control("label-not-asked", READER,
             "    if label != SCENARIO_ASSUMPTION:\n", "    if False:\n",
