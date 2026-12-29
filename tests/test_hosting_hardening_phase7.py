@@ -276,10 +276,9 @@ def test_paired_watermark_maintenance_export_import_and_mismatch_rejection(tmp_p
     assert r_rst.status_code == 200 and r_rst.json()["cursor_seq"] == 0
 
 
-def test_maintenance_mode_write_barrier_drains_in_flight_writes(tmp_path: Path):
+def test_maintenance_mode_write_barrier_drains_in_flight_writes(tmp_path: Path, monkeypatch):
     """Maintenance activation blocks new writes and waits for an in-flight write to finish before returning."""
     import threading
-    import time
 
     iw_app = create_iw_app(
         database_url=f"sqlite:///{tmp_path / 'iw-barrier.db'}",
@@ -290,10 +289,19 @@ def test_maintenance_mode_write_barrier_drains_in_flight_writes(tmp_path: Path):
     fac_tok = iw.post("/api/v1/auth/login", json={"email": "facilitator@demo.local", "password": "demo-pass-2028"}).json()["access_token"]
     fac_hdr = {"Authorization": f"Bearer {fac_tok}"}
 
-    # Simulate an active in-flight write holding the barrier counter
-    with iw_app.state.write_barrier_cond:
+    barrier = iw_app.state.write_barrier_cond
+    with barrier:
         iw_app.state.in_flight_writes = 1
 
+    # Signal when the handler waits on the real barrier, even if its thread starts late.
+    waiting = threading.Event()
+    wait = barrier.wait
+
+    def signal_wait(timeout=None):
+        waiting.set()
+        return wait(timeout)
+
+    monkeypatch.setattr(barrier, "wait", signal_wait)
     done_event = threading.Event()
     result_box: dict = {}
 
@@ -305,16 +313,16 @@ def test_maintenance_mode_write_barrier_drains_in_flight_writes(tmp_path: Path):
 
     t = threading.Thread(target=_activate, daemon=True)
     t.start()
-    time.sleep(0.15)
-    # Maintenance activation MUST still be waiting while the in-flight write has not drained
-    assert not done_event.is_set()
-    assert iw_app.state.maintenance_mode is True
-
-    # Release the in-flight write -> maintenance activation drains and completes cleanly
-    with iw_app.state.write_barrier_cond:
-        iw_app.state.in_flight_writes = 0
-        iw_app.state.write_barrier_cond.notify_all()
-    t.join(timeout=5.0)
+    try:
+        assert waiting.wait(timeout=10), "maintenance did not wait for the pending write"
+        with barrier:
+            assert iw_app.state.maintenance_mode is True
+            assert not done_event.is_set()
+    finally:
+        with barrier:
+            iw_app.state.in_flight_writes = 0
+            barrier.notify_all()
+        t.join(timeout=10)
     assert done_event.is_set()
     assert result_box["status"] == 200
     assert result_box["json"]["maintenance_mode"] is True
