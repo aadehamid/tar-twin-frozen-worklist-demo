@@ -89,7 +89,7 @@ CONTROLS = (
             "LiveTest.test_an_address_that_would_show_the_session_is_refused", "AssertionError: HTTP attempted before address validation"),
     Control("edited-reader-accepted", READER,
             '!= lock["consumer_sha256"]:', '== "":',
-            "LockTest.test_a_copy_of_the_reader_that_was_edited_is_refused", "not the copy"),
+            "LockTest.test_a_copy_of_the_reader_that_was_edited_is_refused", NOT_REFUSED),
     Control("batch-key-normalized", f"{PACKAGE}/unit5a_history.py",
             'published.isoformat(timespec="seconds").replace("+00:00", "Z") == value', "True",
             "BothWaysTest.test_receipt_keys_are_exact_in_both_modes", "the bundle was opened"),
