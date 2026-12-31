@@ -548,6 +548,11 @@ class LockTest(BundleCase):
 
     def test_the_repository_holds_a_sound_lock_and_no_bundle(self) -> None:
         lock = json.loads((LOCK / "lock.json").read_bytes())
+        self.assertEqual(lock["bundle_version"], "2.0.0")
+        self.assertEqual(
+            lock["expected_manifest_sha256"],
+            "9b1ea83ca636430a08fa2451ecdf0db64dc6ca98ac67d9f3001a51b2e7039a9a",
+        )
         self.assertEqual(hashlib.sha256(Path(consumer.__file__).read_bytes()).hexdigest(), lock["consumer_sha256"])
         self.assertEqual(consumer.vector_problems(json.loads((LOCK / "parity_vectors.json").read_bytes())), [])
         self.assertEqual({path.name for path in LOCK.iterdir()}, {"README.md", "lock.json", "parity_vectors.json"})
@@ -653,15 +658,22 @@ class StartTest(BundleCase):
 
     def test_a_bundle_that_is_not_pinned_stops_the_start(self) -> None:
         self.publish()
-        with self.assertRaisesRegex(Refused, "no bundle is pinned"):
+        with self.assertRaisesRegex(Refused, "has the SHA-256"):
             world_bundle.from_environment({"WORLD_BUNDLE_DIR": str(self.folder)})
+        unpinned = self.folder.parent / "unpinned-upstream"
+        (unpinned / "world-bundle").mkdir(parents=True)
+        lock = {**json.loads((LOCK / "lock.json").read_bytes()), "bundle_version": None, "expected_manifest_sha256": None}
+        (unpinned / "world-bundle" / "lock.json").write_text(json.dumps(lock))
+        with self.assertRaisesRegex(Refused, "no bundle is pinned"):
+            world_bundle.from_environment({"WORLD_BUNDLE_DIR": str(self.folder)}, upstream=unpinned)
 
     def test_the_service_says_which_bundle_it_checked_and_labels_both_values(self) -> None:
         from fastapi.testclient import TestClient
         from twin.app import create_app
 
+        self.publish()
         with mock.patch.dict("os.environ", {"WORLD_BUNDLE_DIR": str(self.folder)}):
-            with self.assertRaisesRegex(Refused, "no bundle is pinned"):
+            with self.assertRaisesRegex(Refused, "has the SHA-256"):
                 create_app()
         client = TestClient(create_app())
         self.assertEqual(client.get("/api/v1/world-bundle").json(), {"mode": "not_established", "bundle_version": None, "world_version": None})
@@ -863,7 +875,8 @@ class CommandTest(BundleCase):
         self.publish()
         code, out, err = self.run_command()
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("no bundle is pinned", err)
+        self.assertIn("has the SHA-256", err)
+        self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":

@@ -62,7 +62,7 @@ to a local file. The application withholds local model predictions and
 offline schedule graph links in live mode. It uses the local item dictionary
 only to describe items on visible purchase orders with matching equipment.
 
-For operating evidence, configure the local Twin with a pinned folder or an authenticated read-only address after PPC issues the bundle. The [bundle contract](data/upstream/world-bundle/README.md) explains both modes. Leave the settings empty while the release pin is pending. The earlier operating files remain archives in either mode. The D23 register supplies the observation calendar, dated grants and receipts. Bundle roles can only narrow access. The local archive downloads in Documents keep the original bytes and carry an archive label.
+For operating evidence, configure the local Twin with a pinned local folder (`WORLD_BUNDLE_DIR`) or an authenticated read-only HTTPS address (`WORLD_BUNDLE_URL` with `PPC_SESSION_TOKEN`) matching the `2.0.0` release pinned in `data/upstream/world-bundle/lock.json` (`QUALIFIED_PROVISIONAL` under PPC ADR-0109). The [bundle contract](data/upstream/world-bundle/README.md) explains both modes and the `Not established` fallback when no bundle is configured. The earlier operating files remain archives in either mode. The D23 register supplies the observation calendar, dated grants and receipts. Bundle roles can only narrow access. The local archive downloads in Documents keep the original bytes and carry an archive label.
 
 PPC grants purchase order access to the TAR Manager role. The supporting
 documents have a narrower grant. A manager principal can also request the

@@ -1,7 +1,7 @@
 {
  "schema_version": "world-bundle-lock/1",
- "bundle_version": null,
- "expected_manifest_sha256": null,
+ "bundle_version": "2.0.0",
+ "expected_manifest_sha256": "9b1ea83ca636430a08fa2451ecdf0db64dc6ca98ac67d9f3001a51b2e7039a9a",
  "consumer_sha256": "88990244a5b2c39d52fbd6496fc64c213fbe23bd48b837074893d0be13c2b26b",
- "note": "The publisher has not released a bundle yet"
+ "note": "Pinned to PPC World Model v2 bundle 2.0.0 (QUALIFIED_PROVISIONAL under ADR-0109, development and validation splits only, cutoff 2028-04-01T07:45:21.981714Z)."
 }
