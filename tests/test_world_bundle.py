@@ -286,6 +286,90 @@ class LiveTest(BundleCase):
         with self.assertRaisesRegex(Refused, "does not answer"):
             open_live_unit5a(address, TOKEN, "0" * 64)
 
+    def test_environment_proxies_do_not_receive_the_session_token(self) -> None:
+        import http.server
+        import threading
+
+        seen_by_proxy: list[tuple[str, str, str | None]] = []
+
+        class SpyProxy(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen_by_proxy.append((self.command, self.path, self.headers.get("Authorization")))
+                self.send_response(403)
+                self.end_headers()
+
+            def do_CONNECT(self) -> None:
+                seen_by_proxy.append((self.command, self.path, self.headers.get("Authorization")))
+                self.send_response(403)
+                self.end_headers()
+
+            def log_message(self, *_: Any) -> None:
+                return
+
+        digest = self.publish()
+        proxy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), SpyProxy)
+        thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        proxy_url = f"http://127.0.0.1:{proxy.server_port}"
+        proxy_env = {
+            "HTTP_PROXY": proxy_url,
+            "HTTPS_PROXY": proxy_url,
+            "ALL_PROXY": proxy_url,
+            "http_proxy": proxy_url,
+            "https_proxy": proxy_url,
+            "all_proxy": proxy_url,
+            "NO_PROXY": "",
+            "no_proxy": "",
+        }
+        try:
+            with Server(self.folder) as server, mock.patch.dict("os.environ", proxy_env, clear=False):
+                world = open_live_unit5a(server.address, TOKEN, digest)
+            self.assertEqual(world.outage, (123_456, "DERIVED"))
+            self.assertEqual(seen_by_proxy, [], "environment proxy intercepted the PPC session token")
+        finally:
+            proxy.shutdown()
+            proxy.server_close()
+            thread.join(timeout=5)
+
+    def test_https_honors_ssl_cert_file_and_refuses_untrusted_certificates(self) -> None:
+        import os
+        import ssl
+        import subprocess
+
+        digest = self.publish()
+        cert_dir = self.folder.parent / "tls"
+        cert_dir.mkdir()
+        cert_path = cert_dir / "loopback.crt"
+        key_path = cert_dir / "loopback.key"
+        cfg_path = cert_dir / "openssl.cnf"
+        cfg_path.write_text(
+            "[req]\ndistinguished_name = dn\nx509_extensions = v3_ext\nprompt = no\n"
+            "[dn]\nCN = 127.0.0.1\n"
+            "[v3_ext]\nbasicConstraints = critical, CA:TRUE, pathlen:0\n"
+            "keyUsage = critical, digitalSignature, keyEncipherment, keyCertSign\n"
+            "extendedKeyUsage = serverAuth\nsubjectAltName = IP:127.0.0.1\n",
+            encoding="utf-8",
+        )
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+             "-keyout", str(key_path), "-out", str(cert_path), "-days", "1", "-config", str(cfg_path)],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        with Server(self.folder) as server:
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
+            server.http.socket = ctx.wrap_socket(server.http.socket, server_side=True)
+            https_address = server.address.replace("http://", "https://", 1)
+
+            without_cert = {k: v for k, v in os.environ.items() if k not in ("SSL_CERT_FILE", "SSL_CERT_DIR")}
+            with mock.patch.dict("os.environ", without_cert, clear=True):
+                with self.assertRaisesRegex(Refused, "does not answer"):
+                    open_live_unit5a(https_address, TOKEN, digest)
+
+            with mock.patch.dict("os.environ", {**without_cert, "SSL_CERT_FILE": str(cert_path)}, clear=True):
+                world = open_live_unit5a(https_address, TOKEN, digest)
+            self.assertEqual(world.outage, (123_456, "DERIVED"))
+
 
 class OneUnit5ATest(BundleCase):
     def refuse(self, words: str) -> None:

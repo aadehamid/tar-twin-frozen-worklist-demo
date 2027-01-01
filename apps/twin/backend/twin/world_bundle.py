@@ -190,6 +190,8 @@ def _read_unit5a(folder: Path, digest: str, version: str | None) -> Unit5A:
 @contextmanager
 def http_reader(address: str, token: str) -> Iterator[Callable[[str, int], bytes]]:
     """Return a function that reads one file of the bundle from PPC. It only ever sends GET."""
+    import os
+    import ssl
     import httpx  # The offline way needs the standard library alone.
 
     parts = urlsplit(address)
@@ -217,8 +219,17 @@ def http_reader(address: str, token: str) -> Iterator[Callable[[str, int], bytes
             raise consumer.BundleRefused(f"PPC does not answer for {name}: {type(error).__name__}") from None
         return bytes(found)
 
+    cafile = os.environ.get("SSL_CERT_FILE") or None
+    capath = os.environ.get("SSL_CERT_DIR") or None
+    try:
+        verify: bool | ssl.SSLContext = (
+            ssl.create_default_context(cafile=cafile, capath=capath) if (cafile or capath) else True
+        )
+    except (OSError, ssl.SSLError):
+        raise consumer.BundleRefused("the TLS certificate bundle could not be loaded") from None
+
     with httpx.Client(headers={"Authorization": f"Bearer {token.strip()}"},
-                      follow_redirects=False, timeout=20.0) as client:
+                      follow_redirects=False, timeout=20.0, trust_env=False, verify=verify) as client:
         yield read
 
 
