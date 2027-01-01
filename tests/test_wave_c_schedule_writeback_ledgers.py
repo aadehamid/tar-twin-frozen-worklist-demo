@@ -112,6 +112,52 @@ def test_slice_c1_graph_schema_4_2_slots_and_equipment_traversal():
     assert "WHERE ar.code = eq.area" in lo_query
 
 
+def test_schedule_links_reports_graph_available_parity_with_neo4j_store():
+    """MemoryPlantStore and /api/v1/graph/equipment/{tag}/schedule-links match Neo4jPlantStore graph_available parity."""
+    client = _make_twin_client()
+    hdrs = _auth_headers()
+
+    r_h5101 = client.get("/api/v1/graph/equipment/H-5101/schedule-links", headers=hdrs)
+    assert r_h5101.status_code == 200
+    h5101_links = r_h5101.json()
+    assert h5101_links.get("graph_available") is True
+    assert h5101_links["equipment_tag"] == "H-5101"
+    assert h5101_links["area"] == "510-D"
+    assert len(h5101_links["activities"]) >= 1
+    assert isinstance(h5101_links["permits"], list)
+    assert any(lo.get("object_id") == "RT-ZONE-5A-01" for lo in h5101_links["logistics_objects"])
+
+    # Direct MemoryPlantStore checks for known and unknown equipment tags
+    schedule_store = client.app.state.store
+    direct_known = schedule_store.get_equipment_schedule_links("H-5101")
+    assert direct_known.get("graph_available") is True
+    assert direct_known["area"] == "510-D"
+    assert len(direct_known["activities"]) >= 1
+
+    direct_unknown = schedule_store.get_equipment_schedule_links("NO-SUCH-EQUIP")
+    assert direct_unknown == {
+        "equipment_tag": "NO-SUCH-EQUIP",
+        "graph_available": True,
+        "activities": [],
+        "permits": [],
+        "logistics_objects": [],
+    }
+
+    # Non-T-0 request keeps schedule_available=False and empty links without falsely reporting graph_available=True
+    r_early = client.get(
+        "/api/v1/graph/equipment/H-5101/schedule-links",
+        params={"as_of_month": "T-3"},
+        headers=hdrs,
+    )
+    assert r_early.status_code == 200
+    early_links = r_early.json()
+    assert early_links["schedule_available"] is False
+    assert early_links.get("graph_available") is not True
+    assert early_links["activities"] == []
+    assert early_links["permits"] == []
+    assert early_links["logistics_objects"] == []
+
+
 def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp_path):
     client = _make_twin_client()
     hdrs = _auth_headers()
