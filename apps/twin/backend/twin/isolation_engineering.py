@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from twin.asset_context import list_temporary_repairs
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
+from twin.unit5a_history import ASSUMPTION
 
 WorkTypeKey = Literal[
     "bundle_pull",
@@ -362,9 +363,9 @@ def evaluate_engineering_assessment(
     streams = iow_report["streams"]
     primary_stream = streams[0] if streams else None
 
-    excursion_hours = primary_stream["cumulative_excursion_hours_as_of"] if primary_stream else 0
+    excursion_hours = primary_stream["cumulative_excursion_hours_as_of"] if primary_stream else None
     latest_status = primary_stream["latest_iow_status_as_of"] if primary_stream else "no_iow_stream"
-    iow_tier = primary_stream["iow_tier"] if primary_stream else "informational"
+    iow_tier = primary_stream["iow_tier"] if primary_stream else None
     damage_mechanism = (
         primary_stream["damage_mechanism"]
         if primary_stream
@@ -391,18 +392,22 @@ def evaluate_engineering_assessment(
     }
     missing_fields = [name for name, val in screening_fields.items() if val is None]
 
-    # Deferral assessment grounded in IOW status, cumulative critical-tier exposure, and registered temporary repairs
-    if (
-        latest_status == "critical_exceedance"
-        or (iow_tier == "critical" and excursion_hours >= 400)
-        or payload.temporary_repair_extension is True
-        or has_registered_temp_repair
-    ):
+    # Hours above the standard limit do not establish a critical reading.
+    inherited = primary_stream and primary_stream["value_basis"] == ASSUMPTION
+    reasons = []
+    if latest_status == "critical_exceedance":
+        reasons.append("The selected reading exceeds the critical operating limit.")
+    if iow_tier == "critical" and excursion_hours is not None and excursion_hours >= 400:
+        if inherited:
+            reasons.append("This critical-tier stream carries at least 400 assumed excursion hours.")
+        else:
+            reasons.append("This critical-tier stream records at least 400 hours above the standard limit.")
+    if payload.temporary_repair_extension is True or has_registered_temp_repair:
+        reasons.append("An open temporary repair or a proposed extension requires review.")
+    if reasons:
         disposition = "not_deferrable_without_rbi_exception"
-        rationale = (
-            "Critical API RP 584 IOW exceedance or open temporary repair on this asset precludes routine deferral; "
-            "requires formal RBI exception and Process Safety Lead + Lead Inspection Engineer review."
-        )
+        rationale = " ".join([*reasons, "Request a formal RBI exception and review by the Process Safety Lead "
+                              "and Lead Inspection Engineer before deferring."])
         required_signoffs = ["Lead Inspection Engineer", "Process Safety Lead", "Area Operations Authority", "TAR Manager"]
     elif missing_fields:
         disposition = "incomplete_inputs_review_required"
@@ -411,6 +416,10 @@ def evaluate_engineering_assessment(
             "Complete all screening inputs before proposing cycle deferral."
         )
         required_signoffs = ["Lead Inspection Engineer", "Process Safety Lead", "TAR Manager"]
+    elif not primary_stream or not primary_stream["publication_evidence_complete"]:
+        disposition = "incomplete_inputs_review_required"
+        rationale = "Operating history is not established for this window. Retain the inspection pending review."
+        required_signoffs = ["Lead Inspection Engineer", "Area Operations Authority"]
     elif latest_status == "standard_exceedance":
         disposition = "conditional_deferral_requires_rbi_reassessment"
         rationale = (
@@ -421,14 +430,17 @@ def evaluate_engineering_assessment(
     elif nii_eligible:
         disposition = "candidate_for_nii_or_deferral_review"
         rationale = (
-            "Zero IOW excursions across observed operating window and no open temporary repairs; eligible for "
-            "HOIS-RP-103 Non-Intrusive Inspection or cycle deferral review by Lead Inspection Engineer."
+            "The history reports zero excursion hours. No open temporary repair is listed. "
+            "Refer for HOIS-RP-103 non-intrusive inspection or deferral review by the Lead Inspection Engineer."
         )
         required_signoffs = ["Lead Inspection Engineer", "Area Operations Authority"]
     else:
         disposition = "standard_drb_deferral_review"
-        rationale = "No critical IOW exceedances or open temporary repairs observed; route through standard DRB risk ranking."
+        rationale = "The latest reading is below the critical limit. Route through standard DRB risk ranking."
         required_signoffs = ["Lead Inspection Engineer", "TAR Manager"]
+
+    if inherited:
+        rationale += " The readings and excursion hours are inherited assumptions."
 
     # OSHA 29 CFR 1910.119(l) Management of Change screening
     moc_triggers: list[str] = []
@@ -478,6 +490,8 @@ def evaluate_engineering_assessment(
             "as_of_month": payload.as_of_month,
             "damage_mechanism": damage_mechanism,
             "latest_iow_status": latest_status,
+            "value_basis": primary_stream["value_basis"] if primary_stream else None,
+            "limits_basis": primary_stream["limits_basis"] if primary_stream else None,
             "cumulative_iow_excursion_hours": excursion_hours,
             "nii_eligible_operating_context": nii_eligible,
             "active_temporary_repairs": active_temp_repairs,

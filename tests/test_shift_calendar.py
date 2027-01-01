@@ -46,10 +46,13 @@ def test_continuous_review_includes_other_work_with_same_hazard_flag(client):
     assert review["clearance"] is None
 
 
-def test_budget_and_caps_use_worked_shifts_not_the_window(client):
-    people = client._v2_loader.people
+def test_budget_and_caps_use_worked_shifts_not_the_window():
+    from world_bundle_example import WORKFORCE, example_world, planning_files
+    files = planning_files()
+    people = files[WORKFORCE]
     # One sweep fits alongside 14 inspectors on each shift. Two would exceed the cap.
     people["craft_daily_caps"]["inspector"] = 34
+    client = P6ScheduleClient(data_dir=ROOT / "data", world=example_world(files), world_mode="pinned")
     plan = optimize_schedule_cutline(schedule_client=client, max_direct_budget_usd=50_000_000)
     rows = {a["activity_id"]: a for a in plan["selected_activities"]}
     assert "ACT-5A-210" in rows

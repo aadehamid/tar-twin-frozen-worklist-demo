@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { twinApi } from "../api";
+import { useRequestedRead } from "../decisionData";
 import { formatAccuracyDelta, formatBrierDelta } from "../classification";
 import type {
   SideQuestionsBreakdownItem,
-  SideQuestionsEvalResponse,
   SideQuestionsSummaryResponse,
   SideQuestionsTaskSummary,
   SideQuestionsTestTrace,
@@ -36,9 +36,6 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
   // Interactive custom evaluator state
   const [customState, setCustomState] = useState<string>("");
   const [useLiveAi, setUseLiveAi] = useState<boolean>(true);
-  const [evalBusy, setEvalBusy] = useState<boolean>(false);
-  const [evalResult, setEvalResult] = useState<SideQuestionsEvalResponse | null>(null);
-  const [evalError, setEvalError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,12 +75,8 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
   useEffect(() => {
     if (!task) return;
     const first = task.test_examples[0];
-    if (first) {
-      setSelectedExampleId(first.id);
-      setCustomState(first.state);
-      setEvalResult(null);
-      setEvalError(null);
-    }
+    setSelectedExampleId(first?.id ?? "");
+    setCustomState(first?.state ?? "");
     setOnlyFlipped(false);
   }, [activeTask, task]);
 
@@ -94,25 +87,20 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
 
   const canRunLive = Boolean(summary?.live_ai_configured && summary?.exercise_allow_external_ai);
 
-  async function handleRunCustom(e: React.FormEvent) {
+  const input = {
+    exercise_id: exerciseId,
+    task_id: activeTask,
+    state: customState.trim(),
+    example_id: selectedTrace && customState.trim() === selectedTrace.state ? selectedTrace.id : null,
+    use_live_ai: canRunLive && useLiveAi,
+  };
+  const evaluation = useRequestedRead(JSON.stringify([input, selectedExampleId]),
+    (signal) => twinApi.evaluateSideQuestions(input, signal));
+  const { loading: evalBusy, data: evalResult, error: evalError } = evaluation;
+
+  function handleRunCustom(e: React.FormEvent) {
     e.preventDefault();
-    if (!customState.trim()) return;
-    setEvalBusy(true);
-    setEvalError(null);
-    try {
-      const res = await twinApi.evaluateSideQuestions({
-        exercise_id: exerciseId,
-        task_id: activeTask,
-        state: customState.trim(),
-        example_id: selectedTrace && customState.trim() === selectedTrace.state ? selectedTrace.id : null,
-        use_live_ai: canRunLive && useLiveAi,
-      });
-      setEvalResult(res);
-    } catch (err) {
-      setEvalError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setEvalBusy(false);
-    }
+    if (!evalBusy && input.state.length >= 5) evaluation.run();
   }
 
   if (loading) {
@@ -281,8 +269,6 @@ export const SideQuestionsPanel: React.FC<SideQuestionsPanelProps> = ({ exercise
                   onClick={() => {
                     setSelectedExampleId(ex.id);
                     setCustomState(ex.state);
-                    setEvalResult(null);
-                    setEvalError(null);
                   }}
                 >
                   <span className="mono sq-case-id">{ex.id}</span>

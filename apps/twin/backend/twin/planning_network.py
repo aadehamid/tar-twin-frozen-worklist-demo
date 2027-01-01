@@ -18,18 +18,30 @@ def verified_network(upstream: Path, role: str, cutoff: datetime) -> dict:
                                 role=role, cutoff=cutoff)
 
 
+def matches_issue(schedule: dict, header: dict, rows: dict) -> bool:
+    """Both the network and the drawing illustrate one complete dated schedule."""
+    # The standalone archive verifier imports verified_network without the HTTP client.
+    from twin.observable import HEADER_FIELDS
+
+    if not header or header != {k: schedule[k] for k in HEADER_FIELDS if k in schedule}:
+        return False
+    if any(rows[k] != schedule[k] for k in ("permits", "logistics_objects", "shift_reviews")):
+        return False
+    activities = rows["activities"]
+    originals = schedule["activities"]
+    return len(activities) == len(originals) and all(
+        all(k in row and row[k] == v for k, v in original.items())
+        for row, original in zip(activities, originals, strict=True)
+    )
+
+
 def project_network(client, month, header, rows, people):
     """An unavailable supplement must never hide an otherwise valid schedule."""
     loader = client._v2_loader
     try:
-        if (not header or not people or people != loader.people
-                or any(loader.schedule[k] != v for k, v in header.items())
-                or any(rows[k] != loader.schedule[k] for k in ("permits", "logistics_objects", "shift_reviews"))):
+        if not people or people != loader.people or not matches_issue(loader.schedule, header, rows):
             return None
         activities = rows["activities"]
-        for row, original in zip(activities, loader.schedule["activities"], strict=True):
-            if any(row[k] != v for k, v in original.items()):
-                return None
         upstream = loader.bundle_dir.parent
         stamp, cutoff = client.cutoff(month)
         if client.live:

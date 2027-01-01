@@ -548,7 +548,7 @@
             <div class="mini-card">
               <h4>The Turnaround Demo (<code>TAR-5A-2028</code>)</h4>
               <p>
-                With Unit <code>5A</code> running at <code>42,000 BPSD</code> (<code>60,000 BPSD</code> nameplate) and reactor WABT at <code>382.1 C</code> nearing its <code>385.0 C</code> end-of-run limit (<code>$1,979,059/day</code> LPO), Pearland Refinery A is preparing a <code>28</code>-day, <code>$22M</code> turnaround across <code>200</code> free-text candidate work requests submitted by <code>6</code> discipline teams.
+                Unit 5A has a 60,000 BPSD nameplate and a 42,000 BPSD design case. Pearland Refinery A is preparing a <code>28</code>-day, <code>$22M</code> turnaround across <code>200</code> free-text candidate work requests submitted by <code>6</code> discipline teams.
               </p>
             </div>
           </div>
@@ -711,7 +711,7 @@
             <li><strong>Work requests (200):</strong> Full register showing request ID, title, raw free-text equipment entry, area, RIPT score (<code>8..25</code>), mandatory flag, craft hours, cost, and decision status.</li>
             <li><strong>Work request drawer &amp; View in twin:</strong> Click any row to edit scope (pre-freeze), inspect RBI/API 571 damage mechanisms, NII flags, T-18 IFC status, and 2025 Lookback temporary repair IDs, or click <strong>View in twin</strong> to jump straight to that asset in the Digital Twin.</li>
             <li><strong>+ New work request:</strong> Lets discipline leads submit fresh candidate scope with open free-text equipment descriptions.</li>
-            <li><strong>Read-only Documents drawer:</strong> Opens all supporting turnaround artifacts inline for review: <code>email-01-c5101-nozzle-n3-late-add.eml</code>, <code>email-02-k5101-dry-gas-seal-late-add.eml</code>, <code>email-03-online-executable-downtime-reject.eml</code>, <code>email-04-d5102-late-capital-missing-ifc.eml</code>, <code>brief-api510-inspection-d5102-a5101-c5102.pdf</code>, <code>lookback-2025-unit5a-phase7.pdf</code>, <code>memo-wm3-catalyst-eor-r5101-r5102.pdf</code>, <code>minutes-drb-scope-challenge-tar5a.pdf</code>, <code>report-e5101-exchanger-fouling-ep.pdf</code>, and <code>unit-5a-master-blinds-list.csv</code>.</li>
+            <li><strong>Documents.</strong> The eight Stage 2 records, the dry gas seal email, the catalyst memo, the exchanger report, the inspection brief and the board minutes are archive downloads. They contain earlier operating or cost assumptions. The three other emails, the 2025 lookback and the Master Blinds List open in the register.</li>
           </ul>
           <details class="tech-box">
             <summary>How we solve this gap technically (intake freedom + synthetic safety)</summary>
@@ -860,8 +860,8 @@
           <ul>
             <li><strong>Cold Eyes 5-gate readiness checklist.</strong> Check 95% tag matching, shutdown work, designated repair requests, T-18 IFC drawings and the review of duplicate pairs and shared bundles. IMPACT Web can freeze a list while readiness checks remain open. The board records its decision separately.</li>
             <li><strong>Post-freeze growth.</strong> Compare approved changes with the frozen hours. Pending changes stay separate. Without a comparable period the Twin cannot rank the result against other turnarounds.</li>
-            <li><strong>Planning economics.</strong> PPC’s unvalidated margin model uses <code>$1,979,059/day</code>, or about $55.4M over 28 days. The workshop also shows a $2.0M/day placeholder and a $2.5M illustration. Both are unvalidated assumptions. A change in labor hours does not establish a shorter outage.</li>
-            <li><strong>Engineering evidence.</strong> Distinguish the 382.1 C process basis from dated operating records and the 385.0 C end-of-run limit. Review the RBI, NII and T-18 indicators. One-In, One-Out suggestions are read-only.</li>
+            <li><strong>Planning economics.</strong> The Twin shows the dated PPC margin to the cent when the role has the issued estimate. The workshop also shows a $2.0M/day placeholder, labeled <code>SCENARIO_ASSUMPTION</code>, and a $2.5M illustration. Both are unvalidated assumptions. A change in labor hours does not establish a shorter outage.</li>
+            <li><strong>Engineering evidence.</strong> Choose Operating month on Baseline and KPIs. Check World Model v2 readings for the guard reactor R-5101, main reactor R-5102 and diesel sulfur at AI-5102. Only the main reactor controls the remaining life estimate. View operating trends opens R-5102 at that month. An unavailable reading or estimate displays as Not established. Review the RBI, NII and T-18 indicators. One-In, One-Out suggestions are read-only.</li>
             <li><strong>Raise change request:</strong> Lets <code>J. Planner</code> (or Admin) submit a prefilled Change Request directly to IMPACT Web when <code>Twin write-through</code> is ON, or shows a read-only copy block when OFF.</li>
             <li><strong>Check the plan.</strong> Open <strong>4.1 Work packages</strong> or <strong>4.2 Execution plan and logistics</strong> at the selected evidence date. Review the illustrative pack and schedule before considering live integration. <strong>Freeze audit</strong> lists the <strong>first 40 chronological recorded events</strong>. Check the IMPACT Web review queue for decisions that need another review.</li>
           </ul>

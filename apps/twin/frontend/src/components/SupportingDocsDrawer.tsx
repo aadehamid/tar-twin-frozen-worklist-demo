@@ -73,7 +73,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
   }, [initialTag, initialRequestId, initialDocId]);
 
   useEffect(() => {
-    if (!selected || !selectedFormat || !selectedFormat.fetchText) {
+    if (!selected || selected.archive_only || !selectedFormat || !selectedFormat.fetchText) {
       setRawContent(null);
       setRawLoading(false);
       return;
@@ -221,7 +221,10 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                       {selected.filename} · {selected.authored_by}
                     </div>
                   </div>
-                  {selectedFormat.isDownloadOnly ? (
+                  {selected.archive_only ? (
+                    <a className="btn-primary" href={twinDocumentFileUrl(selected.filename) + "?archive=true"}
+                       download={"archive-unit5a-v1-" + selected.filename}>Download archive copy</a>
+                  ) : selectedFormat.isDownloadOnly ? (
                     <a
                       className="btn-primary"
                       style={{ textDecoration: "none" }}
@@ -260,7 +263,8 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                   </div>
                 )}
 
-                {selectedFormat.renderMode === "pdf" && (
+                {selected.archive_only && <p className="notice warn">{selected.summary}</p>}
+                {!selected.archive_only && selectedFormat.renderMode === "pdf" && (
                   <iframe
                     title={selected.title}
                     src={twinDocumentFileUrl(selected.filename)}
@@ -268,7 +272,7 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                   />
                 )}
 
-                {selectedFormat.renderMode === "sandbox_html" && (
+                {!selected.archive_only && selectedFormat.renderMode === "sandbox_html" && (
                   rawLoading ? (
                     <div className="docs-empty">Loading offline HTML snapshot...</div>
                   ) : (
@@ -281,13 +285,13 @@ export const SupportingDocsDrawer: React.FC<SupportingDocsDrawerProps> = ({
                   )
                 )}
 
-                {selectedFormat.renderMode === "text" && (
+                {!selected.archive_only && selectedFormat.renderMode === "text" && (
                   <pre className="docs-raw-text">
                     {rawLoading ? "Loading file..." : renderedPlainText}
                   </pre>
                 )}
 
-                {selectedFormat.renderMode === "office_summary" && (
+                {!selected.archive_only && selectedFormat.renderMode === "office_summary" && (
                   <div className="docs-office-card">
                     <div className="docs-office-badge">{selectedFormat.label}</div>
                     <h3 className="docs-office-title">{selected.title}</h3>

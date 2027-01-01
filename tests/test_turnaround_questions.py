@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "apps/twin/backend"))
 
-from twin.app import create_app
+from world_bundle_example import planning_app
 from twin.auth import AuthenticatedMember
 from twin.matcher import AiClientConfig, clear_ai_cache
 
@@ -25,7 +25,7 @@ def site():
         for name in ("PPC_OBSERVABLE_API_URL", "PPC_ROLE", "DECISION_ENV_FILE", "DECISION_API_KEY", "DECIDER_API_KEY"):
             env.delenv(name, raising=False)
         env.setenv("DEMO_OPEN_ACCESS", "true")
-        app = create_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
+        app = planning_app(scenario_dir=ROOT / "data/scenario", auth_mode="local")
         app.state.sync_engine.sync_exercise(use_ai=True, live_ai=False)
         with TestClient(app) as client:
             yield client
@@ -93,7 +93,7 @@ def test_carry_a_question_only_inside_the_same_selection(site):
     ("Which activities use E-5101B and what permits do they need?", ["ACT-5A-140", "PTW-5A-001", "E-5101B"]),
     ("How many purchase orders are there?", ["10", "purchase"]),
     ("List open temporary repairs", ["TR-510-03", "WR-5A-0016"]),
-    ("Which equipment has the most IOW excursion hours?", ["IOW-", "730"]),
+    ("Which equipment has the most IOW excursion hours?", ["IOW-", "728"]),
     ("Show me the discovery P80 cost and hours", ["394,476", "1,274.5", "2,000"]),
     ("How many equipment tags are there by class?", ["32", "exchanger"]),
     ("Which systems are waiting for PSSR handback?", ["ENV-510-", "incomplete"]),
@@ -154,7 +154,9 @@ def test_delay_scenarios_show_trigger_and_distinguish_exposure_from_forecast(sit
     assert "receipt" in q["limit"].lower()
     assert "989,529" not in said(q)
     margin = ask(site, "What does one extra day of outage cost?")
-    assert "1,979,059.40" in said(margin) and "ART-U5A-03-XLSX" in said(margin)
+    assert "1,979,059.40" in said(margin)
+    assert "World Model v2" in said(margin) and "outage_economics.json" in said(margin)
+    assert "ART-U5A-03-XLSX" not in said(margin)
 
 
 def test_limit_data_gaps_and_instruction_requests(site):
@@ -191,9 +193,10 @@ def online_app(site):
     config = AiClientConfig(api_key="test", chat_url="https://example.invalid/chat", reason_model="proposal",
                             decider_model="bounded", decider_url="https://example.invalid/choice")
     with pytest.MonkeyPatch.context() as setup:
-        setup.setattr(AiClientConfig, "from_env", lambda: config)
+        # Exercise D25 with an in-process stub. Production never loads model settings for a private export.
+        setup.setattr("twin.app._planning_config", lambda **_: config)
         setup.setenv("TWIN_PLANNING_AI_ONLY", "true")
-        app = create_app(impactweb_client=reader, auth_mode="local")
+        app = planning_app(impactweb_client=reader, auth_mode="local")
         return app, reader
 
 
@@ -438,7 +441,7 @@ def test_measures_keep_their_units_and_never_total_risk_or_lead_time(site):
         result = ask(site, question)
         assert not result["facts"] and "cannot add" in result["limit"].lower(), question
     signals = ask(site, "Which equipment has the most IOW excursion hours?")
-    assert "730" in said(signals) and "maximum" in signals["tables"][0]["columns"][1].lower()
+    assert "728" in said(signals) and "maximum" in signals["tables"][0]["columns"][1].lower()
 
 
 def test_ask_shows_isolation_and_cleared_shortages(site):
@@ -970,7 +973,7 @@ def test_a_roster_filter_conflict_cannot_imply_no_crew(site):
 def test_ranked_signals_do_not_separate_a_reading_from_its_units(site):
     answer = ask(site, "Which instrument spent the longest beyond its operating limit?")
     first = answer["facts"][0]["text"]
-    assert all(detail in first for detail in ("PT-5109", "E-5101B", "730", "hours"))
+    assert all(detail in first for detail in ("PT-5109", "E-5101B", "728", "hours"))
     table = answer["tables"][0]
     assert "Value" not in table["columns"] or "Units" in table["columns"]
     assert "IOW-5A-E5101B-PRESS" in table["records"]

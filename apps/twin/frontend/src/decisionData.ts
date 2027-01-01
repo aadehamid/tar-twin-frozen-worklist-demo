@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch, twinApi } from "./api";
 import type { PlannerLocation, Scenario } from "./plannerLocation";
 import type { TemporaryRepairRecord, ScopeItem, ScheduleSimopsResponse } from "./types";
@@ -107,7 +107,9 @@ export function useRead<T>(key: string | null, fetcher: (signal: AbortSignal) =>
   const [state, setState] = useState<Read<T>>();
   const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!key) { setState(undefined); return; }
+    // A pending request must invalidate the last result even if we return to its key.
+    setState(undefined);
+    if (!key) return;
     const controller = new AbortController();
     const { signal } = controller;
     fetcher(signal).then(
@@ -118,7 +120,79 @@ export function useRead<T>(key: string | null, fetcher: (signal: AbortSignal) =>
   }, [key, attempt, scope]);
   const current = state?.key === key && state.scope === scope ? state : undefined;
   return { data: current?.data, error: current?.error, loading: Boolean(key && !current), revision: current,
-    retry: () => { setState(undefined); retry((n) => n + 1); } };
+    retry: () => { setState(undefined); retry((n) => n + 1); },
+    update: (edit: (data: T) => T) => setState((prev) => {
+      if (prev !== current || prev?.data === undefined) return prev;
+      const data = edit(prev.data);
+      return Object.is(data, prev.data) ? prev : { ...prev, data };
+    }),
+  };
+}
+
+// Optional answers run only on an explicit request. Changing inputs cancels
+// the answer and cannot initiate a second call, even on returning to the key.
+export function useRequestedRead<T>(key: string | null, fetcher: (signal: AbortSignal) => Promise<T>) {
+  const [requested, setRequested] = useState<string | null>(null);
+  useEffect(() => setRequested(null), [key]);
+  const read = useRead(requested === key ? key : null, fetcher);
+  return { ...read, run: () => requested === key ? read.retry() : setRequested(key) };
+}
+
+// Keep drafts in this view only. A response for an older save cannot clear
+// edits made while it was in flight or attach them to a different revision.
+export function useDraft<T extends object>(key: string, initial: T) {
+  const [all, setAll] = useState<Record<string, T>>({});
+  const value = all[key] ?? initial;
+  function edit(patch: Partial<T>) {
+    setAll((prev) => ({ ...prev, [key]: { ...(prev[key] ?? initial), ...patch } }));
+  }
+  function saved() {
+    setAll((prev) => {
+      if (prev[key] !== value) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  }
+  return [value, edit, saved] as const;
+}
+
+// Serialize writes that share one read. Only the selection that submitted a
+// write can apply its response, even if the user leaves and returns to it.
+export function useEditableRead<T>(key: string, fetcher: (signal: AbortSignal) => Promise<T>) {
+  const read = useRead(key, fetcher);
+  const pending = useRef<symbol | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setSaving(false);
+    return () => { pending.current = null; };
+  }, [key]);
+
+  async function save<R>(send: () => Promise<R>, saved: (value: R) => void, failed: (message: string) => void) {
+    if (pending.current || !read.data) return;
+    const id = Symbol();
+    pending.current = id;
+    setSaving(true);
+    let value: R;
+    try {
+      value = await send();
+      if (pending.current !== id) return;
+    } catch (err) {
+      if (pending.current === id) {
+        failed(err instanceof Error ? err.message : "Unable to save changes");
+        read.retry();
+      }
+      return;
+    } finally {
+      if (pending.current === id) {
+        pending.current = null;
+        setSaving(false);
+      }
+    }
+    saved(value);
+  }
+
+  return { ...read, saving, save };
 }
 
 export function comparisonBody({ exercise, month, preset, cuts }: PlannerLocation) {

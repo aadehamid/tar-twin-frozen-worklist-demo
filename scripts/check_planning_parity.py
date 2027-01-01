@@ -15,7 +15,6 @@ sys.path.insert(0, str(ROOT / "apps/twin/backend"))
 from twin.job_packs_erp import ErpClient
 from twin.observable import EvidenceUnavailable, VALID_MONTH_LABELS
 from twin.schedule_simops import P6ScheduleClient
-from twin.telemetry_iow import OtHistorianClient
 from twin.v2_bundle_verify import PINNED_UNIT5A_V2_MANIFEST_SHA256
 
 ROLES = {"Planner": "tar-planner", "Contractor Reviewer": "contractor-mech", "TAR Manager": "tar-manager",
@@ -63,7 +62,7 @@ def main() -> None:
             checked = 0
             for dataset, cls, method in [
                 ("erp", ErpClient, "get_materials_readiness"), ("schedule", P6ScheduleClient, "get_schedule_and_simops"),
-                ("ot", OtHistorianClient, "get_iow_drift"), ("people", ErpClient, "people"),
+                ("people", ErpClient, "people"),
             ]:
                 if delayed and dataset != delayed:
                     continue
@@ -97,11 +96,6 @@ def main() -> None:
                             withheld = not local["schedule_available"] and not local["activities"] and local["craft_daily_caps"]
                         elif dataset == "people":
                             withheld = local == {}
-                        elif dataset == "ot":
-                            withheld = bool(local["streams"]) and all(
-                                "nii_rationale" not in stream and len(stream["points"]) == 12
-                                for stream in local["streams"]
-                            )
                         else:
                             po, = [r for r in local["purchase_orders"] if r["po_number"] == order["po_number"]]
                             withheld = po["status_as_of_utc"] == order["lifecycle_events"][-2]["published_at_utc"]
@@ -112,11 +106,11 @@ def main() -> None:
 
         count = sum(compare(role, VALID_MONTH_LABELS) for role in ROLES)
         # Counterfactuals after pin verification. Mutate disposable copies only.
-        # Delay the final OT reading and assessment, a status update, the schedule and the people file.
+        # Test the D23 planning registers. Operating history has separate world-bundle tests.
         order = next(o for o in reader._verified_docs["erp/unit5a-erpnext-projection.json"]["purchase_orders"]
                      if len(o["lifecycle_events"]) > 1)
         normal = reader._history
-        for dataset in normal["deliveries"]:
+        for dataset in ("schedule", "erp", "people"):
             reader._history = deepcopy(normal)
             batches = reader._history["deliveries"][dataset]
             stamp = (order["lifecycle_events"][-1]["published_at_utc"] if dataset == "erp"
@@ -124,7 +118,7 @@ def main() -> None:
             batches[stamp]["receipts"]["Planner"]["available_at_utc"] = "2028-04-02T00:00:00Z"
             if compare("Planner", ["T-0"], delayed=dataset) != 1:
                 raise SystemExit(f"Unverified dataset {dataset}")
-    print(f"{count} base views and four delayed deliveries matched across file, PPC reader and simulated HTTP.")
+    print(f"{count} planning views and three delayed deliveries matched across file, PPC reader and simulated HTTP.")
     print("Planning supplement matched signed Python reads. Base-only HTTP withheld the supplement.")
 
 

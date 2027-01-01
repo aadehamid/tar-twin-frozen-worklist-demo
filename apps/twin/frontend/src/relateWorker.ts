@@ -30,7 +30,7 @@ function buildExportUrl(prefix: string, exerciseId: string): string {
   ).href;
 }
 
-async function doSeed(prefix: string, exerciseId: string) {
+async function doSeed(prefix: string, exerciseId: string, headers: Record<string, string>) {
   if (seeded) {
     throw new Error("Relate worker is already seeded; respawn worker to reload");
   }
@@ -44,7 +44,7 @@ async function doSeed(prefix: string, exerciseId: string) {
     const t1 = performance.now();
 
     const url = buildExportUrl(prefix, exerciseId);
-    const resp = await fetch(url);
+    const resp = await fetch(url, { headers, mode: "same-origin", redirect: "error", cache: "no-store" });
     if (!resp.ok) {
       throw new Error(`Export fetch failed (${resp.status})`);
     }
@@ -162,7 +162,8 @@ self.onmessage = async (event: MessageEvent) => {
   try {
     let result: unknown;
     if (type === "seed") {
-      result = await doSeed(String(event.data.prefix ?? ""), String(event.data.exerciseId ?? "EX-DEMO"));
+      result = await doSeed(String(event.data.prefix ?? ""), String(event.data.exerciseId ?? "EX-DEMO"),
+                            event.data.headers ?? {});
     } else if (type === "query") {
       result = doQuery(String(event.data.name ?? ""), (event.data.params as Record<string, unknown>) ?? {});
     } else if (type === "expand_node") {

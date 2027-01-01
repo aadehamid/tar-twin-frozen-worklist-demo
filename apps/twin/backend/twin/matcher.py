@@ -323,7 +323,7 @@ def build_topology_facts(
             f_list.append(
                 (
                     f"F-{tag}-3",
-                    f"{tag} operates at {eq['operating_pressure_barg']} barg / {eq['operating_temp_c']} C",
+                    f"Design reference for {tag} · {eq['operating_pressure_barg']} barg / {eq['operating_temp_c']} C",
                 )
             )
         facts_by_tag[tag] = f_list

@@ -4,10 +4,9 @@
 Usage:
     python3 jobs/generate_scenario.py --seed 20280510 --out data/scenario
 
-Note on upstream vs. scenario split (docs/decisions.md D18 and D21):
-- Upstream plant engineering assets (equipment-master.json, process-basis.json,
-  battery-limit-stream-map.json, DEXPI 2.0.1 XML sheets) and observable documents live
-  under data/upstream/unit5a-v1/, hashed by bundle_manifest.json.
+Upstream and scenario responsibilities (docs/decisions.md D18, D21 and D26):
+- The archive supplies static design references and workshop documents.
+  The local application reads operating history from World Model v2 at run time.
 - This deterministic Python generator owns TAR-specific turnaround scenario JSONs
   (scenario-config.json, plot-plan.json, isolation-envelopes.json, work-requests.json,
   answer-key.json, clusters-and-duplicates.json, late-scope.json, exercise fixtures)

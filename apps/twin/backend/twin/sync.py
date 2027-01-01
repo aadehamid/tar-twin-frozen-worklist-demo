@@ -16,8 +16,11 @@ from twin.observable import EvidenceUnavailable, ObservableClient
 from twin.clients import CmmsClient, ImpactWebClient
 from twin.clusters import compute_clusters_and_duplicates, evaluate_cut_line, in_scope
 from twin.matcher import ALLOWED_WORK_TYPE_LABELS, AiClientConfig, MatchingPipeline, ai_cache_stats
-from twin.upstream_paths import resolve_equipment_master_path, resolve_process_basis_path
+from twin.upstream_paths import resolve_equipment_master_path
+from twin.telemetry_iow import OtHistorianClient
+from twin.unit5a_history import ASSUMPTION
 from twin.scope_comparison import ComparisonRequest, compare_scope
+from twin.world_bundle import duration_example, workshop_value
 
 
 class ExerciseSyncState:
@@ -65,13 +68,32 @@ def _record_match_rate(series: list[dict], active: list[dict], step: str, at: st
         series.append(sample)
 
 
-def _offset_candidates(active_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _inspection_review(items: list[dict], historian: OtHistorianClient, month: str) -> tuple[dict, bool]:
+    """A work-list flag requests review. Only complete operating evidence can support it."""
+    flagged = [it for it in items if it.get("nii_candidate")]
+    if not flagged:
+        return {}, True
+    streams = historian.get_iow_drift(as_of_month=month)["streams"]
+    by_tag = {s["equipment_tag"]: s for s in streams}
+    candidates = {}
+    complete = True
+    for item in flagged:
+        stream = by_tag.get(item.get("resolved_tag"))
+        if not stream or not stream["publication_evidence_complete"]:
+            complete = False
+        elif stream["nii_eligible_as_of"]:
+            candidates[item["request_id"]] = stream["value_basis"]
+    return candidates, complete
+
+
+def _offset_candidates(active_items: list[dict[str, Any]], inspection: dict) -> list[dict[str, Any]]:
     """Read-only suggestions, using the same eligible work in a change draft and the KPI view."""
     offset_pool = [
         it for it in active_items
         if not it.get("mandatory")
         and not it.get("critical_path")
         and not it.get("lookback_temp_repair_id")
+        and (not it.get("nii_candidate") or it["request_id"] in inspection)
     ]
     offset_pool.sort(
         key=lambda it: (
@@ -94,8 +116,10 @@ def _offset_candidates(active_items: list[dict[str, Any]]) -> list[dict[str, Any
                 "Fails Downtime Test (online-executable during normal operation)"
                 if not it.get("requires_downtime", True)
                 else (
-                    "API 580/581 NII deferral candidate (non-intrusive inspection eligible)"
-                    if it.get("nii_candidate")
+                    "Refer for API 580/581 NII review."
+                    + (" The operating evidence is an inherited assumption."
+                       if inspection[it["request_id"]] == ASSUMPTION else "")
+                    if it["request_id"] in inspection
                     else f"Low-RIPT discretionary scope (RIPT {it['ript_score']}, non-critical path)"
                 )
             ),
@@ -112,6 +136,7 @@ class SyncEngine:
         *,
         plant_store: Any,
         scenario_dir: Path,
+        asset_keys: dict[str, str] | None = None,
         impactweb_client: ImpactWebClient | None = None,
         cmms_client: CmmsClient | None = None,
         ai_config: AiClientConfig | None = None,
@@ -119,6 +144,7 @@ class SyncEngine:
         match_rate_gate: float = 0.95,
     ):
         self.plant_store = plant_store
+        self.asset_keys = asset_keys
         self.scenario_dir = scenario_dir
         self.ppc: ObservableClient | None = None
         self.impactweb_client = impactweb_client
@@ -142,10 +168,13 @@ class SyncEngine:
         self._scenario_config: dict[str, Any] = (
             json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.is_file() else {}
         )
-        pb_path = resolve_process_basis_path(scenario_dir)
-        self._process_basis: dict[str, Any] = (
-            json.loads(pb_path.read_text(encoding="utf-8")) if pb_path.is_file() else {}
-        )
+        self.ot: OtHistorianClient | None = None
+
+    def _history(self) -> OtHistorianClient:
+        if self.ot is None:
+            # Direct callers without an application instance have no operating source.
+            self.ot = OtHistorianClient(data_dir=Path(__file__).resolve().parents[4] / "data")
+        return self.ot
 
     def _load_recorded_ai_fixtures(self) -> dict[str, dict[str, Any]]:
         fix_path = self.scenario_dir / "matcher-ai-fixtures.json"
@@ -248,6 +277,17 @@ class SyncEngine:
     def _push_scope_to_graph_store(self, state: ExerciseSyncState) -> None:
         if not hasattr(self.plant_store, "set_scope_graph"):
             return
+        nodes, rels = self._scope_graph(state)
+        self.plant_store.set_scope_graph(
+            state.exercise_id, nodes, rels, sync_snapshot=self._serialize_state(state)
+        )
+
+    def scope_graph(self, exercise_id: str) -> tuple[list[dict], list[dict]]:
+        """Combine the current exercise with a local schedule without copying either to another store."""
+        with self._locks[exercise_id]:
+            return self._scope_graph(self._get_state(exercise_id))
+
+    def _scope_graph(self, state: ExerciseSyncState) -> tuple[list[dict], list[dict]]:
         scope_nodes: list[dict[str, Any]] = []
         scope_rels: list[dict[str, Any]] = []
         ex = state.exercise_id
@@ -296,14 +336,13 @@ class SyncEngine:
                             },
                         }
                     )
-        self.plant_store.set_scope_graph(
-            ex,
-            scope_nodes,
-            scope_rels,
-            sync_snapshot=self._serialize_state(state),
-        )
+        return scope_nodes, scope_rels
 
     def _asset_key_for_tag(self, tag: str) -> str | None:
+        # Exports and subsequent writes must resolve the same plant assets even
+        # before matching is available after a restart.
+        if self.asset_keys is not None:
+            return self.asset_keys.get(tag)
         if self.plant_store.get_equipment(tag) is not None:
             return f"eq:{tag}"
         cmms = self._pipeline.cmms_by_tag.get(tag) if self._pipeline else None
@@ -1143,22 +1182,18 @@ class SyncEngine:
         save_name: str | None = None,
         saved_by: str = "",
         *,
+        as_of_month: str = "T-0",
         budget_mode: str = "usd",
         hours_target: int | None = None,
         force_include_ids: list[str] | None = None,
         force_exclude_ids: list[str] | None = None,
         equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
     ) -> dict[str, Any]:
-        obligations = self.repair_obligations()
+        obligations = self.repair_obligations(as_of_month)
         with self._locks[exercise_id]:
             state = self._get_state(exercise_id)
             clusters = self.clusters_and_duplicates(exercise_id)
-            lpo_day = int(
-                (self._process_basis.get("lpo_economics") or {}).get(
-                    "ppc_lp_lpo_usd_per_day",
-                    self._scenario_config.get("ppc_lp_lpo_usd_per_day", 1_979_059),
-                )
-            )
+            lpo_day = self._history().economics(as_of_month)["ppc_lp_lpo_usd_per_day"]
             result = evaluate_cut_line(
                 scope_items=list(state.scope_items.values()),
                 clusters_payload=clusters,
@@ -1172,8 +1207,10 @@ class SyncEngine:
                 temporary_repairs=obligations,
                 lpo_usd_per_day=lpo_day,
             )
+            result["as_of_month"] = as_of_month
             if save_name:
                 run_rec = {
+                    "as_of_month": as_of_month,
                     "id": f"CLR-{len(state.saved_cut_line_runs) + 1:03d}",
                     "name": save_name,
                     "budget_usd": budget_usd,
@@ -1198,14 +1235,14 @@ class SyncEngine:
         state = self._get_state(exercise_id)
         return copy.deepcopy(state.saved_cut_line_runs)
 
-    def debrief_report(self, exercise_id: str) -> dict[str, Any]:
+    def debrief_report(self, exercise_id: str, as_of_month: str = "T-0") -> dict[str, Any]:
         """Build complete Phase 8 debrief report (docs/interactive-planning.md section 3.8)."""
         state = self._get_state(exercise_id)
         baseline = self.baseline_summary(exercise_id)
-        kpis = self.kpis_summary(exercise_id)
+        kpis = self.kpis_summary(exercise_id, as_of_month)
         matching = self.matching_summary(exercise_id)
         clusters = self.clusters_and_duplicates(exercise_id)
-        val_panel = self.value_panel(exercise_id)
+        val_panel = self.value_panel(exercise_id, as_of_month)
 
         history: dict[str, Any] = {}
         if self.impactweb_client is not None:
@@ -1571,7 +1608,7 @@ class SyncEngine:
             },
         }
 
-    def kpis_summary(self, exercise_id: str) -> dict[str, Any]:
+    def kpis_summary(self, exercise_id: str, as_of_month: str = "T-0") -> dict[str, Any]:
         state = self._get_state(exercise_id)
         baseline = self.baseline_summary(exercise_id)
         matching = self.matching_summary(exercise_id)
@@ -1609,9 +1646,9 @@ class SyncEngine:
 
         # --- Six 3.1 best-practice rollups ---
         active_items = state.active_planning_items()
-        lpo_econ = self._process_basis.get("lpo_economics") or {}
-        ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", self._scenario_config.get("ppc_lp_lpo_usd_per_day", 1_979_059)))
-        workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", self._scenario_config.get("workshop_default_lpo_usd_per_day", 2_000_000)))
+        lpo_econ = self._history().economics(as_of_month)
+        ppc_lp_lpo = lpo_econ["ppc_lp_lpo_usd_per_day"]
+        workshop = workshop_value(self._scenario_config)
         ap_bench = self._scenario_config.get("ap_networks_benchmarks") or {}
         ap_avg = float(ap_bench.get("industry_avg_scope_growth_pct", 19.0))
         ap_top = float(ap_bench.get("top_quartile_scope_growth_pct", 7.0))
@@ -1622,15 +1659,15 @@ class SyncEngine:
             "top_quartile_pct": ap_top,
             "quartile_band": None,
             "comparison_status": "requires_freeze" if growth_pct is None else "no_comparable_period",
-            "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
-            "workshop_default_lpo_usd_per_day": workshop_lpo,
-            "planned_duration_days": int(lpo_econ.get("planned_duration_days", 28)),
-            "planned_outage_lpo_usd": int(lpo_econ.get("planned_outage_lpo_usd", ppc_lp_lpo * 28)),
+            **lpo_econ,
+            "workshop_default_lpo_usd_per_day": workshop.cents_per_day // 100,
+            "workshop_default_lpo_provenance": workshop.provenance,
         }
 
         # Enhancement #2: API 580/581 RBSR + API 571 damage mechanisms + NII deferral candidates
         rbi_counts: dict[str, int] = defaultdict(int)
         dmg_counts: dict[str, int] = defaultdict(int)
+        inspection, assessed = _inspection_review(active_items, self._history(), as_of_month)
         nii_candidates: list[dict[str, Any]] = []
         for it in active_items:
             tier = str(it.get("rbi_tier") or "medium")
@@ -1638,9 +1675,10 @@ class SyncEngine:
             dm = str(it.get("damage_mechanism") or "").strip()
             if dm and dm.lower() != "none":
                 dmg_counts[dm] += 1
-            if it.get("nii_candidate"):
+            if it["request_id"] in inspection:
                 nii_candidates.append(
                     {
+                        "value_basis": inspection[it["request_id"]],
                         "request_id": it["request_id"],
                         "tag": it.get("resolved_tag") or (it.get("proposal") or {}).get("tag") or it.get("equipment_text"),
                         "title": it["title"],
@@ -1655,9 +1693,9 @@ class SyncEngine:
                 {"mechanism": m, "count": c}
                 for m, c in sorted(dmg_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
             ],
-            "nii_candidate_count": len(nii_candidates),
-            "nii_deferral_hours": sum(c["estimate_hours"] for c in nii_candidates),
-            "nii_deferral_cost_usd": sum(c["estimate_cost_usd"] for c in nii_candidates),
+            "nii_candidate_count": len(nii_candidates) if assessed else None,
+            "nii_deferral_hours": sum(c["estimate_hours"] for c in nii_candidates) if assessed else None,
+            "nii_deferral_cost_usd": sum(c["estimate_cost_usd"] for c in nii_candidates) if assessed else None,
             "nii_candidates": nii_candidates,
         }
 
@@ -1699,7 +1737,7 @@ class SyncEngine:
 
         # Enhancement #5: 2025 Phase 7 Lookback temporary repairs coverage
         try:
-            obligations = self.repair_obligations()
+            obligations = self.repair_obligations(as_of_month)
         except EvidenceUnavailable:
             obligations = None
         open_lookback_trs = [tr for tr in (obligations or []) if not tr["closed"]]
@@ -1794,6 +1832,7 @@ class SyncEngine:
 
         return {
             "exercise_id": exercise_id,
+            "as_of_month": as_of_month,
             "frozen": baseline["frozen"],
             "freeze_id": baseline["freeze_id"],
             "ready_for_use": baseline["ready_for_use"],
@@ -1827,16 +1866,16 @@ class SyncEngine:
             "scope_growth_benchmark": scope_growth_benchmark,
             "rbi_and_nii_summary": rbi_and_nii_summary,
             "critical_path_summary": critical_path_summary,
-            "one_in_one_out_offsets": _offset_candidates(active_items),
+            "one_in_one_out_offsets": _offset_candidates(active_items, inspection),
             "capital_tie_ins": capital_tie_ins,
             "cold_eyes_checklist": cold_eyes_checklist,
             "prior_tar_2025_comparison": prior_tar_2025_comparison,
             "last_synced_at": state.last_synced_at,
         }
 
-    def value_panel(self, exercise_id: str) -> dict[str, Any]:
+    def value_panel(self, exercise_id: str, as_of_month: str = "T-0") -> dict[str, Any]:
         """Focus-area brief defaults for 3.1, explicitly labeled as unvalidated assumptions (docs/scenario-spec.md section 6)."""
-        kpis = self.kpis_summary(exercise_id)
+        kpis = self.kpis_summary(exercise_id, as_of_month)
         levers = [
             {
                 "lever": "Shared costs bundled",
@@ -1867,31 +1906,28 @@ class SyncEngine:
                 "basis": "Focus-area brief 3.1 default assumption",
             },
         ]
-        lpo_econ = self._process_basis.get("lpo_economics") or {}
-        ppc_lp_lpo = int(lpo_econ.get("ppc_lp_lpo_usd_per_day", 1_979_059))
-        workshop_lpo = int(lpo_econ.get("workshop_default_lpo_usd_per_day", 2_000_000))
+        basis = self._history().process_basis(as_of_month)
+        lpo_econ = basis.pop("lpo_economics")
+        workshop = workshop_value(self._scenario_config)
+        workshop_lpo = workshop.cents_per_day // 100
         return {
+            **basis,
             "exercise_id": exercise_id,
             "unvalidated_assumption": True,
             "assumption_notice": (
-                "All four focus-area brief dollar figures below are unvalidated assumptions from the 3.1 workshop brief, "
-                "not measured results. Site-specific Pearland Refinery A Unit 5A Pyomo LP lost profit opportunity "
-                f"(${ppc_lp_lpo:,}/day) and measured demo counts are shown separately."
+                "The four workshop figures are unvalidated assumptions. The LP outage estimate and the measured "
+                "demo counts are shown separately."
             ),
             "levers": levers,
             "total_default_usd": sum(lv["default_usd"] for lv in levers),
             "total_display": "about $2.5M",
             "ppc_lp_economics": {
-                "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
+                **lpo_econ,
                 "workshop_default_lpo_usd_per_day": workshop_lpo,
-                "duration_0_3_day_ppc_usd": int(round(ppc_lp_lpo * 0.3)),
-                "duration_0_3_day_workshop_usd": int(round(workshop_lpo * 0.3)),
-                "planned_duration_days": int(lpo_econ.get("planned_duration_days", 28)),
-                "planned_outage_lpo_usd": int(lpo_econ.get("planned_outage_lpo_usd", ppc_lp_lpo * 28)),
-                "lp_basis_note": lpo_econ.get("lp_basis_note", ""),
+                "workshop_default_lpo_provenance": workshop.provenance,
+                "duration_0_3_day_ppc_usd": duration_example(lpo_econ["ppc_lp_lpo_cents_per_day"]),
+                "duration_0_3_day_workshop_usd": duration_example(workshop.cents_per_day),
             },
-            "catalyst_aging": self._process_basis.get("catalyst_aging") or {},
-            "hydrogen_ot": self._process_basis.get("hydrogen") or {},
             "battery_limits": self._scenario_config.get("battery_limits") or {},
             "measured_in_demo": {
                 "hours_bundled": kpis["hours_bundled"],
@@ -1903,7 +1939,7 @@ class SyncEngine:
             },
         }
 
-    def change_request_prefill(self, exercise_id: str, tag: str) -> dict[str, Any]:
+    def change_request_prefill(self, exercise_id: str, tag: str, as_of_month: str = "T-0") -> dict[str, Any]:
         """Build plain-text prefill evidence for raising a post-freeze change request from the Twin."""
         state = self._get_state(exercise_id)
         ex_meta = dict(state.exercise_meta)
@@ -1939,7 +1975,8 @@ class SyncEngine:
         prefilled_reason = f"Workshop assumption only. {example['reason']}" if example else ""
 
         is_critical_path = tag in {"R-5101", "R-5102"} or any(j.get("critical_path") for j in matching_jobs)
-        ppc_lp_lpo = int((self._process_basis.get("lpo_economics") or {}).get("ppc_lp_lpo_usd_per_day", 1_979_059))
+        inspection, _ = _inspection_review(active_items, self._history(), as_of_month)
+        ppc_lp_lpo = self._history().economics(as_of_month)["ppc_lp_lpo_usd_per_day"]
 
         return {
             "exercise_id": exercise_id,
@@ -1958,7 +1995,8 @@ class SyncEngine:
             "setup_hours_assumption": example.get("shared_setup_hours_saved"),
             "is_critical_path": is_critical_path,
             "ppc_lp_lpo_usd_per_day": ppc_lp_lpo,
-            "one_in_one_out_offsets": _offset_candidates(active_items)[:5],
+            "as_of_month": as_of_month,
+            "one_in_one_out_offsets": _offset_candidates(active_items, inspection)[:5],
             "prefilled_title": prefilled_title,
             "prefilled_equipment_text": f"{tag} {eq['description']}",
             "prefilled_reason": prefilled_reason,

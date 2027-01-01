@@ -15,8 +15,8 @@ type Study = {
 export default function BayViewer(props: DecisionProps) {
   const { location: loc, navigate, reads } = props;
   const schedule = reads.schedule.data;
-  const allowed = schedule?.schedule_available && schedule.shift_reviews.length > 0
-    && schedule.envelope.data_mode === "ppc_projection_v2";
+  // Only the server knows whether this role received the matching supplement.
+  const allowed = schedule?.schedule_available && schedule.shift_reviews.length > 0;
   const query = "?" + new URLSearchParams({ exercise_id: loc.exercise, as_of_month: loc.month });
   const study = useRead(allowed ? query : null, (signal) =>
     apiFetch<Study>("/api/v1/schedule/bay/study" + query, { signal }));

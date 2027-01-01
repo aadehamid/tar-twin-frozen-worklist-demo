@@ -16,7 +16,7 @@
   </defs>
   <rect width="1200" height="720" fill="#ffffff"/><rect class="border" x="10" y="10" width="1180" height="700"/>
   <text x="28" y="30" font-size="15" font-weight="700">PRODUCT STRIPPING, REFLUX AND ULSD COOLING</text>
-  <text x="28" y="45" class="small">Stripper: 30 trays, 8.5 barg and 235.0 °C. ULSD product: 5,496.275314 t/d, 9.2 ppmw sulfur, 36.4 API, 64.5 °C flash point.</text>
+  <text x="28" y="45" class="small">Design basis · 30 trays, 8.5 barg and 235.0 °C. ULSD product at 5,496.275314 t/d, 36.4 API and 64.5 °C flash point.</text>
 
   <g id="OPC_33"><polygon class="process" points="30,272 56,272 56,266 68,280 56,294 56,288 30,288 30,272" fill="#ffffff"/><text x="28" y="258" font-size="10" font-weight="700">OPC-33</text><text x="28" y="267" class="small">LP LIQUID FROM D-5103</text></g>
   <path class="process" d="M68 280 H210" marker-end="url(#flow)"/><text x="76" y="301" class="lineLabel">8&quot;-P-5001-3A1</text>

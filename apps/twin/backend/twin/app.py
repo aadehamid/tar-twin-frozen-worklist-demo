@@ -69,11 +69,11 @@ from twin.side_questions import SideQuestionsEngine
 from twin.synthetic_input import UnsafeModelInput
 from twin.sync import SyncEngine
 from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS
+from twin.world_bundle import from_environment
 from twin.upstream_paths import (
     load_supporting_documents_index,
     resolve_dexpi_svg_dir,
     resolve_dexpi_xml_dir,
-    resolve_process_basis_path,
     resolve_supporting_document_path,
 )
 
@@ -113,6 +113,7 @@ class CutLineEvaluatePayload(BaseModel):
 
     exercise_id: str = "EX-DEMO"
     budget_usd: int = Field(ge=0)
+    as_of_month: str = Field(default="T-0", pattern=MONTH_PATTERN)
     budget_mode: Literal["usd", "hours"] = "usd"
     hours_target: int | None = Field(default=None, ge=0)
     force_include_ids: list[str] = Field(default_factory=list)
@@ -201,6 +202,11 @@ class SideQuestionsEvalPayload(BaseModel):
     use_live_ai: bool = False
 
 
+def _planning_config(*, has_world: bool) -> AiClientConfig | None:
+    # Questions, follow-ups and extracts can all contain private observations.
+    return None if has_world else AiClientConfig.from_env()
+
+
 def create_app(
     *,
     scenario_dir: Path | None = None,
@@ -227,16 +233,36 @@ def create_app(
     n_user = neo4j_user or os.environ.get("NEO4J_USER", "neo4j")
     n_pass = neo4j_password or os.environ.get("NEO4J_PASSWORD", "")
     iw_url = impactweb_url or os.environ.get("IMPACTWEB_URL", "")
-    sync_tok = twin_sync_token or os.environ.get("TWIN_SYNC_TOKEN", "demo-twin-sync-token")
     raise_tok = twin_raise_token or os.environ.get("TWIN_RAISE_TOKEN", "")
     mode = auth_mode or os.environ.get("AUTH_MODE", "local")
     j_secret = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
     e_secret = edge_auth_secret or os.environ.get("EDGE_AUTH_SECRET", "")
     open_access_raw = os.environ.get("DEMO_OPEN_ACCESS", "false").strip().lower() in {"1", "true", "yes"}
     live_url = os.environ.get("PPC_OBSERVABLE_API_URL") or None
-    effective_open_access = bool(mode == "local" and open_access_raw and not live_url)
     dist_dir = frontend_dist_dir or (Path(__file__).resolve().parent / "frontend")
 
+    # A world bundle that fails a check stops the start, so nobody sees a second Unit 5A.
+    world_mode, world = from_environment(os.environ)
+    requires_membership = bool(live_url or world_mode == "live")
+    # Neither the workshop default nor the Compose and laptop examples identify a live service.
+    demo_sync = "demo-twin-sync-token"
+    sync_tok = (twin_sync_token or os.environ.get("TWIN_SYNC_TOKEN", demo_sync)).strip()
+    if requires_membership and sync_tok in {"", demo_sync, "local-dev-twin-sync-token", "change-me-local-sync-token"}:
+        if iw_url and (impactweb_client is None or cmms_client is None):
+            raise ValueError("Set a dedicated TWIN_SYNC_TOKEN on the Twin and IMPACT Web for live PPC reads")
+        sync_tok = ""
+    effective_open_access = bool(mode == "local" and open_access_raw and not requires_membership)
+
+    # A schedule belongs to this application, issue and role. Only the plant and
+    # exercise state can be shared with a database across restarts.
+    schedule_store = MemoryPlantStore(shapes_path=sh_path)
+    plant_graph = None
+    if resolve_dexpi_xml_dir(scen_dir).is_dir():
+        plant_graph = build_plant_graph(scen_dir)
+        schedule_store.load_plant_graph(plant_graph)
+    # Report the checked static topology, independent of any role-specific or persisted plan.
+    plant_counts = schedule_store.summary()
+    store = schedule_store
     if n_uri:
         from twin.neo4j_store import Neo4jPlantStore
 
@@ -244,14 +270,8 @@ def create_app(
         store.ensure_constraints()
         if not store.guard_ready():
             store.install_shacl_guard()
-        if resolve_dexpi_xml_dir(scen_dir).is_dir():
-            plant_graph = build_plant_graph(scen_dir)
-            if store.needs_plant_reload(plant_graph):
-                store.load_plant_graph(plant_graph)
-    else:
-        store = MemoryPlantStore(shapes_path=sh_path)
-        if resolve_dexpi_xml_dir(scen_dir).is_dir():
-            store.load_plant_graph(build_plant_graph(scen_dir))
+        if plant_graph is not None and store.needs_plant_reload(plant_graph):
+            store.load_plant_graph(plant_graph)
 
     iw_cli = impactweb_client
     cmms_cli = cmms_client
@@ -262,13 +282,15 @@ def create_app(
 
     equipment_adjacency = build_equipment_adjacency(scen_dir)
 
-    planning_ai = AiClientConfig.from_env()
+    external_config = _planning_config(has_world=world is not None)
+    planning_ai = external_config or AiClientConfig()
     # A local rehearsal can reserve the two configured endpoints for signed-in
     # planning answers without also enabling live calls in the public labs.
-    planning_only = os.environ.get("TWIN_PLANNING_AI_ONLY", "").lower() == "true"
+    planning_only = world is not None or os.environ.get("TWIN_PLANNING_AI_ONLY", "").lower() == "true"
     sync_engine = SyncEngine(
         plant_store=store,
         scenario_dir=scen_dir,
+        asset_keys=plant_graph["tag_to_key"] if plant_graph is not None else None,
         impactweb_client=iw_cli,
         cmms_client=cmms_cli,
         ai_config=AiClientConfig() if planning_only else planning_ai,
@@ -305,6 +327,8 @@ def create_app(
         allow_headers=["*"],
     )
     app.state.store = store
+    # The process-wide analytical cache must never join two app configurations.
+    app.state.evidence_namespace = object()
     app.state.sync_engine = sync_engine
     app.state.scenario_dir = scen_dir
     question_log = QuestionLog(db_dir=question_log_dir)
@@ -317,12 +341,12 @@ def create_app(
         candidate_data_dir = Path(__file__).resolve().parents[4] / "data"
     observable = dict(
         data_dir=candidate_data_dir,
-        live_ppc_url=live_url,
+        live_ppc_url=live_url, world=world, world_mode=world_mode,
         ppc_session_token=os.environ.get("PPC_SESSION_TOKEN") or None,
         ppc_role=os.environ.get("PPC_ROLE", "Planner"),
     )
     ot_client = OtHistorianClient(**observable)
-    app.state.ot_client = ot_client
+    app.state.ot_client = sync_engine.ot = ot_client
     erp_client = ErpClient(**observable)
     app.state.erp_client = erp_client
     sync_engine.ppc = erp_client
@@ -347,12 +371,11 @@ def create_app(
     schedule_client = P6ScheduleClient(**observable)
     app.state.schedule_client = schedule_client
     app.state.schedule_4_2_error = None
-    if not schedule_client.live and hasattr(store, "project_schedule_4_2"):
+    if not schedule_client.live:
         try:
-            rows = schedule_client.sections("schedule", "T-0")
-            if rows["header"]:
-                store.project_schedule_4_2({**rows["header"][0], **{k: rows[k] for k in (
-                    "activities", "logistics_objects", "permits")}})
+            schedule = schedule_client.graph_schedule()
+            if schedule is not None:
+                schedule_store.project_schedule_4_2(schedule)
         except Exception as exc:
             app.state.schedule_4_2_error = type(exc).__name__
     cow_client = ControlOfWorkClient(
@@ -363,19 +386,34 @@ def create_app(
     app.state.cow_client = cow_client
     sync_engine.attach_handback_client(cow_client)
 
-    api = APIRouter()
+    def private_response(response: Response) -> None:
+        # The same URL can return a different history after a role or bundle change.
+        response.headers["Cache-Control"] = "private, no-store"
+
+    api = APIRouter(dependencies=[Depends(private_response)] if world or requires_membership else [])
 
     def require_live_member(request: Request, exercise_id: str = "EX-DEMO"):
-        if live_url:
+        if requires_membership:
             _resolve_wave_b_member(request, exercise_id)
 
     # Local workshop pages can still open without a login. A live PPC token
     # belongs to the configured service and can never authenticate visitors.
-    live_check = [Depends(require_live_member)] if live_url else []
+    # The exercise in a URL is checked here. Requests carrying their exercise
+    # in a body use the same membership check on that field inside the handler.
+    exercise_reads = APIRouter(dependencies=[Depends(require_live_member)] if requires_membership else [])
 
     @api.get("/api/v1/utils/health-check/")
     def health_check() -> bool:
         return True
+
+    @api.get("/api/v1/world-bundle")
+    def world_bundle_info() -> dict:
+        """Say which PPC bundle this instance has checked. It names versions only."""
+        return {
+            "mode": world_mode,
+            "bundle_version": world.bundle_version if world else None,
+            "world_version": world.world_version if world else None,
+        }
 
     @api.get("/api/v1/auth/mode")
     def auth_mode_info() -> dict:
@@ -385,6 +423,7 @@ def create_app(
             "impactweb_connected": iw_cli is not None,
             "ai_configured": ai_cfg.decision_ready or chat_ready(ai_cfg),
             "demo_open_access": effective_open_access,
+            "requires_membership": requires_membership,
         }
 
     @api.get("/api/v1/auth/me")
@@ -427,12 +466,9 @@ def create_app(
             raise HTTPException(status_code=404, detail="scenario-config.json not found")
         return json.loads(cfg_path.read_text(encoding="utf-8"))
 
-    @api.get("/api/v1/process-basis")
-    def get_process_basis() -> dict:
-        pb_path = resolve_process_basis_path(scen_dir)
-        if not pb_path.is_file():
-            raise HTTPException(status_code=404, detail="process-basis.json not found")
-        return json.loads(pb_path.read_text(encoding="utf-8"))
+    @exercise_reads.get("/api/v1/process-basis")
+    def get_process_basis(as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> dict:
+        return ot_client.process_basis(as_of_month)
 
     def _load_documents_index() -> list[dict]:
         return load_supporting_documents_index(scen_dir)
@@ -456,13 +492,16 @@ def create_app(
         return docs
 
     @api.get("/api/v1/documents/{filename}")
-    def get_document_file(filename: str):
+    def get_document_file(filename: str, archive: bool = Query(False)):
         if "/" in filename or "\\" in filename or ".." in filename:
             raise HTTPException(status_code=400, detail="Invalid document filename")
         docs = _load_documents_index()
         entry = next((d for d in docs if d.get("filename") == filename), None)
         if entry is None:
             raise HTTPException(status_code=404, detail=f"Document {filename} not found")
+        archived = entry.get("archive_only") is True
+        if archived and not archive:
+            raise HTTPException(status_code=410, detail="Historical document. Use the archive download in Documents.")
         target = resolve_supporting_document_path(scen_dir, filename)
         if target is None or not target.is_file():
             raise HTTPException(status_code=404, detail=f"Document {filename} missing on disk")
@@ -483,6 +522,9 @@ def create_app(
         }
         media, disposition = media_map.get(ext, ("application/octet-stream", "attachment"))
         safe_disp_name = target.name.replace('"', "").replace("\r", "").replace("\n", "")
+        if archived:
+            disposition = "attachment"
+            safe_disp_name = "archive-unit5a-v1-" + safe_disp_name
         headers = {
             "Content-Disposition": f'{disposition}; filename="{safe_disp_name}"',
             "X-Content-Type-Options": "nosniff",
@@ -512,7 +554,7 @@ def create_app(
 
     @api.get("/api/v1/plant/summary")
     def plant_summary() -> dict:
-        return store.summary()
+        return plant_counts
 
     @api.get("/api/v1/plant/equipment")
     def list_equipment() -> list[dict]:
@@ -525,7 +567,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
         return eq
 
-    @api.get("/api/v1/plant/equipment/{tag}/impact")
+    @exercise_reads.get("/api/v1/plant/equipment/{tag}/impact")
     def get_equipment_impact(tag: str, exercise_id: str = Query(default="EX-DEMO")) -> dict:
         eq = store.get_equipment(tag)
         if eq is None:
@@ -541,7 +583,7 @@ def create_app(
             adjacency=equipment_adjacency,
         )
 
-    @api.get("/api/v1/plant/equipment/{tag}/context", dependencies=live_check)
+    @exercise_reads.get("/api/v1/plant/equipment/{tag}/context")
     def get_equipment_context(tag: str, exercise_id: str = Query(default="EX-DEMO"),
                               as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> dict:
         eq = store.get_equipment(tag)
@@ -549,6 +591,7 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Equipment {tag} not found")
         scope_items = sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None
         return build_asset_context(
+            operating=ot_client.get_iow_drift(as_of_month=as_of_month, equipment_tag=tag),
             erp=erp_client.sections("erp", as_of_month),
             tag=tag,
             equipment_detail=eq,
@@ -558,9 +601,9 @@ def create_app(
     @api.get("/api/v1/plant/observations")
     def planning_dates() -> list[dict]:
         """Publish the exercise clock even before login. It includes no evidence or role data."""
-        return [{"label": month, "at": ot_client.cutoff(month)[0]} for month in VALID_MONTH_LABELS]
+        return [{"label": month, "at": ot_client.observation_date(month)[0]} for month in VALID_MONTH_LABELS]
 
-    @api.get("/api/v1/plant/temporary-repairs", dependencies=live_check)
+    @exercise_reads.get("/api/v1/plant/temporary-repairs")
     def get_temporary_repairs(exercise_id: str = Query(default="EX-DEMO"), q: str = Query(default=""),
                               as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> list[dict]:
         scope_items = sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None
@@ -594,11 +637,11 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Isolation envelope {env_id} not found")
         return env
 
-    @api.get("/api/v1/plant/snapshot", dependencies=live_check)
+    @exercise_reads.get("/api/v1/plant/snapshot")
     def get_snapshot() -> dict:
         return store.export_snapshot()
 
-    @api.get("/api/v1/graph/export.cypher", dependencies=live_check, response_class=PlainTextResponse)
+    @exercise_reads.get("/api/v1/graph/export.cypher", response_class=PlainTextResponse)
     def export_cypher(
         exercise_id: str = Query(default="EX-DEMO"),
         event_id: str | None = Query(default=None),
@@ -607,6 +650,9 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Unknown event_id {event_id}")
         if not store.has_exercise(exercise_id):
             raise HTTPException(status_code=404, detail=f"Unknown exercise_id {exercise_id}")
+        if schedule_store is not store:
+            nodes, rels = sync_engine.scope_graph(exercise_id)
+            return schedule_store.export_cypher(exercise_id, nodes, rels)
         return store.export_cypher(exercise_id=exercise_id)
 
     # --- Sync, Matching, Clusters, and Cut Line Endpoints (Phase 4 & Phase 8) ---
@@ -615,7 +661,10 @@ def create_app(
     def list_exercises() -> list[dict]:
         if iw_cli is not None:
             try:
-                return iw_cli.list_exercises()
+                exercises = iw_cli.list_exercises()
+                if world is not None:
+                    return [{**ex, "allow_external_ai": False} for ex in exercises]
+                return exercises
             except Exception as exc:
                 raise HTTPException(status_code=502, detail=f"Failed to list exercises from IMPACT Web: {exc}") from exc
         return [
@@ -626,7 +675,7 @@ def create_app(
                 "starting_fixture": "seeded",
                 "clock_step": "candidate_list",
                 "twin_write_through": False,
-                "allow_external_ai": True,
+                "allow_external_ai": world is None,
                 "epoch": 1,
                 "frozen": False,
                 "freeze_id": None,
@@ -658,13 +707,15 @@ def create_app(
             and hmac.compare_digest(hdr[len("Bearer ") :].strip(), sync_tok)
         )
         member = None
+        if not is_sync_token and requires_membership:
+            member = _resolve_wave_b_member(request, exercise_id)
         if iw_cli is not None:
             try:
                 live_ex = iw_cli.get_exercise(exercise_id)
             except Exception as exc:
                 raise HTTPException(status_code=502, detail=f"Failed to verify exercise metadata before sync: {exc}") from exc
             if live_ex.get("mode") == "planning" and not is_sync_token:
-                member = resolve_authenticated_member(
+                member = member or resolve_authenticated_member(
                     request,
                     exercise_id=exercise_id,
                     auth_mode=mode,
@@ -678,7 +729,7 @@ def create_app(
                         status_code=403,
                         detail="Only facilitator, TAR manager, or planner roles may run sync now in planning mode",
                     )
-        sync_live_ai = live_ai
+        sync_live_ai = live_ai and external_config is not None
         sync_access: str | None = None
         if live_ai and not is_sync_token:
             if member is None:
@@ -718,22 +769,22 @@ def create_app(
                 result["access_note"] = _SIGN_IN_FOR_AI_NOTE
         return result
 
-    @api.get("/api/v1/scope-items")
+    @exercise_reads.get("/api/v1/scope-items")
     def list_scope_items(exercise_id: str = Query(default="EX-DEMO")) -> list[dict]:
         return sync_engine.list_scope_items(exercise_id)
 
-    @api.get("/api/v1/scope-items/{request_id}")
+    @exercise_reads.get("/api/v1/scope-items/{request_id}")
     def get_scope_item(request_id: str, exercise_id: str = Query(default="EX-DEMO")) -> dict:
         it = sync_engine.get_scope_item(exercise_id, request_id)
         if it is None:
             raise HTTPException(status_code=404, detail=f"Scope item {request_id} not found")
         return it
 
-    @api.get("/api/v1/matching/summary")
+    @exercise_reads.get("/api/v1/matching/summary")
     def matching_summary(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.matching_summary(exercise_id)
 
-    @api.get("/api/v1/matching/review-queue")
+    @exercise_reads.get("/api/v1/matching/review-queue")
     def matching_review_queue(exercise_id: str = Query(default="EX-DEMO")) -> list[dict]:
         return sync_engine.review_queue(exercise_id)
 
@@ -782,7 +833,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @api.get("/api/v1/matching/featured-walkthrough")
+    @exercise_reads.get("/api/v1/matching/featured-walkthrough")
     def matching_featured_walkthrough(
         request: Request,
         exercise_id: str = Query(default="EX-DEMO"),
@@ -798,14 +849,14 @@ def create_app(
             )
         return sync_engine.featured_walkthrough(exercise_id)
 
-    @api.get("/api/v1/matching/lab/step/{request_id}")
+    @exercise_reads.get("/api/v1/matching/lab/step/{request_id}")
     def matching_lab_step(request_id: str, exercise_id: str = Query(default="EX-DEMO")) -> dict:
         try:
             return sync_engine.matching_lab_step(exercise_id, request_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    @api.get("/api/v1/matching/lab/compare")
+    @exercise_reads.get("/api/v1/matching/lab/compare")
     def matching_lab_compare(
         request: Request,
         exercise_id: str = Query(default="EX-DEMO"),
@@ -842,7 +893,7 @@ def create_app(
 
     def _resolve_external_ai_allowed(exercise_id: str, requested: bool) -> bool:
         """Fail closed: allow external AI only when exercise policy is successfully read and explicitly permits it."""
-        if not requested or iw_cli is None:
+        if external_config is None or not requested or iw_cli is None:
             return False
         try:
             ex_meta = iw_cli.get_exercise(exercise_id)
@@ -850,7 +901,7 @@ def create_app(
         except Exception:
             return False
 
-    @api.get("/api/v1/matching/side-questions")
+    @exercise_reads.get("/api/v1/matching/side-questions")
     def matching_side_questions(
         exercise_id: str = Query(default="EX-DEMO"),
     ) -> dict:
@@ -868,10 +919,13 @@ def create_app(
         configured: bool,
         require_auth: bool = False,
     ) -> str | None:
-        if not require_auth and not requested:
+        # Local fallback answers can contain exercise records even with AI off.
+        if not requires_membership and not require_auth and not requested:
             return None
         ex_allowed = _resolve_external_ai_allowed(exercise_id, True) if requested else False
-        if require_auth or not effective_open_access or (configured and ex_allowed):
+        if requires_membership:
+            is_admin = _resolve_wave_b_member(request, exercise_id).is_admin
+        elif require_auth or not effective_open_access or (configured and ex_allowed):
             member = resolve_authenticated_member(
                 request,
                 exercise_id=exercise_id,
@@ -922,7 +976,7 @@ def create_app(
                 result["access_note"] = _SIGN_IN_FOR_AI_NOTE
         return result
 
-    @api.get("/api/v1/clusters")
+    @exercise_reads.get("/api/v1/clusters")
     def get_clusters(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.clusters_and_duplicates(exercise_id)
 
@@ -972,7 +1026,7 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    @api.get("/api/v1/cut-line/runs", dependencies=live_check)
+    @exercise_reads.get("/api/v1/cut-line/runs")
     def list_cut_line_runs(exercise_id: str = Query(default="EX-DEMO")) -> list[dict]:
         return sync_engine.list_cut_line_runs(exercise_id)
 
@@ -1210,6 +1264,7 @@ def create_app(
         return sync_engine.evaluate_cut_line(
             exercise_id=body.exercise_id,
             budget_usd=body.budget_usd,
+            as_of_month=body.as_of_month,
             save_name=body.save_name,
             saved_by=saved_by,
             budget_mode=body.budget_mode,
@@ -1219,9 +1274,10 @@ def create_app(
             equipment_adjacency=equipment_adjacency,
         )
 
-    @api.get("/api/v1/debrief", dependencies=live_check)
-    def get_debrief(exercise_id: str = Query(default="EX-DEMO")) -> dict:
-        return sync_engine.debrief_report(exercise_id)
+    @exercise_reads.get("/api/v1/debrief")
+    def get_debrief(exercise_id: str = Query(default="EX-DEMO"),
+                       as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> dict:
+        return sync_engine.debrief_report(exercise_id, as_of_month)
 
     @api.get("/api/v1/explore/suggestions")
     def explore_suggestions() -> list[dict]:
@@ -1229,7 +1285,6 @@ def create_app(
 
     @api.post("/api/v1/explore/query")
     def post_explore_query(body: ExploreQueryPayload, request: Request) -> dict:
-        require_live_member(request, body.exercise_id)
         access = _check_live_ai(
             request,
             exercise_id=body.exercise_id,
@@ -1436,25 +1491,28 @@ def create_app(
 
     # --- Baseline, KPIs, Value Panel, and Delegated Write-Through (Phase 6) ---
 
-    @api.get("/api/v1/baseline")
+    @exercise_reads.get("/api/v1/baseline")
     def get_baseline(exercise_id: str = Query(default="EX-DEMO")) -> dict:
         return sync_engine.baseline_summary(exercise_id)
 
-    @api.get("/api/v1/kpis", dependencies=live_check)
-    def get_kpis(exercise_id: str = Query(default="EX-DEMO")) -> dict:
-        return sync_engine.kpis_summary(exercise_id)
+    @exercise_reads.get("/api/v1/kpis")
+    def get_kpis(exercise_id: str = Query(default="EX-DEMO"),
+                       as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> dict:
+        return sync_engine.kpis_summary(exercise_id, as_of_month)
 
-    @api.get("/api/v1/value", dependencies=live_check)
-    def get_value_panel(exercise_id: str = Query(default="EX-DEMO")) -> dict:
-        return sync_engine.value_panel(exercise_id)
+    @exercise_reads.get("/api/v1/value")
+    def get_value_panel(exercise_id: str = Query(default="EX-DEMO"),
+                       as_of_month: str = Query("T-0", pattern=MONTH_PATTERN)) -> dict:
+        return sync_engine.value_panel(exercise_id, as_of_month)
 
-    @api.get("/api/v1/change-requests/prefill", dependencies=live_check)
+    @exercise_reads.get("/api/v1/change-requests/prefill")
     def get_change_request_prefill(
         tag: str = Query(min_length=2),
         exercise_id: str = Query(default="EX-DEMO"),
+        as_of_month: str = Query(default="T-0", pattern=MONTH_PATTERN),
     ) -> dict:
         try:
-            return sync_engine.change_request_prefill(exercise_id, tag)
+            return sync_engine.change_request_prefill(exercise_id, tag, as_of_month)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -1541,7 +1599,7 @@ def create_app(
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @api.get("/api/v1/telemetry/iow", dependencies=live_check)
+    @exercise_reads.get("/api/v1/telemetry/iow")
     def get_telemetry_iow(
         as_of_month: str = Query(default="T-0"),
         equipment_tag: str | None = Query(default=None),
@@ -1553,7 +1611,7 @@ def create_app(
             )
         return ot_client.get_iow_drift(as_of_month=as_of_month, equipment_tag=equipment_tag)
 
-    @api.get("/api/v1/isolation/verify/{equipment_tag}")
+    @exercise_reads.get("/api/v1/isolation/verify/{equipment_tag}")
     def get_isolation_verify(
         equipment_tag: str,
         work_type: WorkTypeKey | None = Query(default=None),
@@ -1569,8 +1627,10 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @api.post("/api/v1/engineering/assess")
-    def post_engineering_assess(payload: EngineeringAssessRequest, request: Request) -> dict:
-        require_live_member(request)
+    def post_engineering_assess(
+        payload: EngineeringAssessRequest, request: Request, exercise_id: str = Query(default="EX-DEMO"),
+    ) -> dict:
+        require_live_member(request, exercise_id)
         if payload.as_of_month not in VALID_MONTH_LABELS:
             raise HTTPException(
                 status_code=422,
@@ -1581,7 +1641,7 @@ def create_app(
                 payload=payload,
                 plant_store=store,
                 ot_client=ot_client,
-                scope_items=sync_engine.list_scope_items("EX-DEMO"),
+                scope_items=sync_engine.list_scope_items(exercise_id),
             )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1875,8 +1935,8 @@ def create_app(
     ) -> dict:
         _resolve_wave_b_member(request, exercise_id, require_write=False)
         if schedule_client.live:
-            raise EvidenceUnavailable("Schedule graph links require the matching offline issue")
-        if as_of_month != "T-0" or not schedule_client.sections("schedule", as_of_month)["header"]:
+            raise EvidenceUnavailable("Schedule graph links require the matching issued plan")
+        if as_of_month != "T-0" or schedule_client.graph_schedule() is None:
             return {"equipment_tag": equipment_tag, "activities": [], "permits": [], "logistics_objects": [],
                     "schedule_available": False}
         if app.state.schedule_4_2_error is not None:
@@ -1884,8 +1944,8 @@ def create_app(
                 status_code=503,
                 detail=f"4.2 schedule graph projection unavailable: {app.state.schedule_4_2_error}",
             )
-        if hasattr(store, "get_equipment_schedule_links"):
-            res = store.get_equipment_schedule_links(equipment_tag)
+        if hasattr(schedule_store, "get_equipment_schedule_links"):
+            res = schedule_store.get_equipment_schedule_links(equipment_tag)
             if res.get("graph_available") is False:
                 raise HTTPException(status_code=503, detail=res.get("error", "4.2 schedule traversal unavailable"))
             return res
@@ -1985,6 +2045,7 @@ def create_app(
             active_scope_items=sync_engine.list_scope_items(exercise_id) if as_of_month == "T-0" else None,
         )
 
+    api.include_router(exercise_reads)
     app.include_router(api)
     app.include_router(api, prefix="/twin")
 

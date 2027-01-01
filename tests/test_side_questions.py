@@ -263,7 +263,9 @@ class _StubImpactWebClient:
 def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) -> None:
     import twin.side_questions as sq_mod
 
-    monkeypatch.delenv("TWIN_PLANNING_AI_ONLY", raising=False)
+    for key in ("TWIN_PLANNING_AI_ONLY", "IMPACTWEB_URL", "NEO4J_URI", "PPC_OBSERVABLE_API_URL",
+                "WORLD_BUNDLE_DIR", "WORLD_BUNDLE_URL"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("JWT_SECRET", "jwt-sq-test")
     monkeypatch.setenv("DEMO_OPEN_ACCESS", "false")
     from impactweb.auth import issue_jwt
@@ -294,10 +296,18 @@ def test_side_questions_api_fail_closed_governance_and_live_mock(monkeypatch) ->
         "use_live_ai": True,
     }
 
-    # 1. Fail closed when iw_cli is None
+    # 1. A standalone member belongs only to EX-DEMO, where no exercise grants live AI.
     tc_none = TestClient(create_twin_app(scenario_dir=SCENARIO_DIR, shapes_path=REPO_ROOT / "specs" / "shapes.ttl", auth_mode="local"))
-    assert tc_none.get("/api/v1/matching/side-questions?exercise_id=EX-PLAN-01").json()["exercise_allow_external_ai"] is False
-    r_none = tc_none.post("/api/v1/matching/side-questions/evaluate", json=sample_body, headers=auth_hdr)
+    denied = tc_none.post("/api/v1/matching/side-questions/evaluate", json=sample_body, headers=auth_hdr)
+    assert denied.status_code == 403
+    assert denied.json()["detail"] == "Not a member of exercise EX-PLAN-01"
+    assert not live_calls
+    for exercise_id in ("EX-PLAN-01", "EX-DEMO"):
+        summary = tc_none.get("/api/v1/matching/side-questions", params={"exercise_id": exercise_id})
+        assert summary.json()["exercise_allow_external_ai"] is False
+    r_none = tc_none.post(
+        "/api/v1/matching/side-questions/evaluate", json={**sample_body, "exercise_id": "EX-DEMO"}, headers=auth_hdr,
+    )
     assert r_none.status_code == 200 and r_none.json()["source"] == "offline_heuristic_preview"
     assert len(live_calls) == 0
 

@@ -25,7 +25,7 @@ API571_BY_TAG: dict[str, dict[str, Any]] = {
     "D-5102": {"mechanism": "API 571 NH4HS sour-water & wet H2S HIC/SOHIC", "rbi_tier": "High", "nii_candidate": False},
     "C-5102": {"mechanism": "API 571 Amine stress corrosion cracking (ASCC)", "rbi_tier": "High", "nii_candidate": False},
     "C-5101": {"mechanism": "API 571 Wet H2S overhead corrosion & tray uplift wear", "rbi_tier": "High", "nii_candidate": False},
-    "D-5105": {"mechanism": "API 571 Mild wet-H2S vapor space corrosion (NII PAUT eligible)", "rbi_tier": "Medium", "nii_candidate": True},
+    "D-5105": {"mechanism": "API 571 Mild wet-H2S vapor space corrosion", "rbi_tier": "Medium", "nii_candidate": True},
 }
 
 NORMS_BY_CLASS: dict[str, list[dict[str, Any]]] = {
@@ -35,7 +35,7 @@ NORMS_BY_CLASS: dict[str, list[dict[str, Any]]] = {
         {"task": "Eddy-current tube inspection (full bundle)", "norm_hours": 64, "primary_craft": "inspector_nde", "basis": "Synthetic Pearland SITE-REF-A Norms v2027"},
     ],
     "reactor": [
-        {"task": "Catalyst unload/reload and dense-loading supervision (WM-3 EOR)", "norm_hours": 1480, "primary_craft": "catalyst_specialist", "basis": "Synthetic Pearland SITE-REF-A Norms v2027"},
+        {"task": "Catalyst unload/reload and dense-loading supervision", "norm_hours": 1480, "primary_craft": "catalyst_specialist", "basis": "Synthetic Pearland SITE-REF-A Norms v2027"},
         {"task": "Internal distributor tray removal & quench box inspection", "norm_hours": 520, "primary_craft": "boilermaker", "basis": "Synthetic Pearland SITE-REF-A Norms v2027"},
     ],
     "heater": [
@@ -293,6 +293,7 @@ def build_asset_context(
     equipment_detail: dict[str, Any],
     scope_items: list[dict[str, Any]] | None,
     erp: dict[str, list[dict]],
+    operating: dict,
 ) -> dict[str, Any]:
     """Return synthetic prior 2025 TAR history, Norms man-hour benchmarks, API 571 RBSR, and Phase 7 temp repairs."""
     eq_class = str(equipment_detail.get("equipment_class", "vessel")).lower()
@@ -343,7 +344,9 @@ def build_asset_context(
                 else "API 571 Mechanical wear and cyclic thermal fatigue"
             )
         ),
-        "nii_candidate": bool(api571["nii_candidate"]) if api571 else False,
+        "nii_candidate": bool(api571 and api571["nii_candidate"] and operating["nii_candidates"]),
+        "operating_evidence": operating["status"],
+        "value_basis": next((s["value_basis"] for s in operating["streams"]), None),
         "remaining_life_years": None,
         "statutory_window_due": None,
     }
@@ -355,6 +358,7 @@ def build_asset_context(
         "equipment_class": eq_class,
         "area": equipment_detail.get("area", ""),
         "sheet": equipment_detail.get("sheet", ""),
+        "condition_basis": "DESIGN_REFERENCE",
         "operating_pressure_barg": equipment_detail.get("operating_pressure_barg"),
         "operating_temp_c": equipment_detail.get("operating_temp_c"),
         "provenance": "SYNTHETIC",

@@ -1,3 +1,4 @@
+import { dailyMargin } from "../operatingHistory";
 import React, { useEffect, useState } from "react";
 import { twinApi } from "../api";
 import type { AuthMember, ChangeRequestPrefill } from "../types";
@@ -12,9 +13,11 @@ function parseEstimate(raw: string) {
 
 interface RaiseChangeRequestModalProps {
   exerciseId: string;
+  month: string;
   tag: string;
   authMember: AuthMember | null;
   authMode: string;
+  needsMember: boolean;
   token: string | null;
   onQuickPlannerLogin: () => Promise<void>;
   onRaised: () => Promise<void>;
@@ -23,9 +26,11 @@ interface RaiseChangeRequestModalProps {
 
 export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = ({
   exerciseId,
+  month,
   tag,
   authMember,
   authMode,
+  needsMember,
   token,
   onQuickPlannerLogin,
   onRaised,
@@ -46,12 +51,13 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
   const [copied, setCopied] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (needsMember) return;
     let cancelled = false;
     setLoading(true);
     setPrefill(null);
     setError(null);
     twinApi
-      .changeRequestPrefill(tag, exerciseId)
+      .changeRequestPrefill(tag, exerciseId, month)
       .then((res) => {
         if (cancelled) return;
         setPrefill(res);
@@ -71,7 +77,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
     return () => {
       cancelled = true;
     };
-  }, [tag, exerciseId]);
+  }, [tag, exerciseId, month, needsMember]);
 
   const effRole = authMember?.effective_role ?? authMember?.role;
   const isPlanner = effRole === "planner" || effRole === "admin_all";
@@ -149,7 +155,13 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
           </button>
         </div>
 
-        {loading && <p className="tone-muted">Loading plant context for {tag}...</p>}
+        {needsMember && <div className="notice warn">
+          Sign in to load the equipment and cost evidence for this exercise.
+          {authMode === "local" && (
+            <button type="button" className="btn-primary" onClick={onQuickPlannerLogin}>Sign in as J. Planner</button>
+          )}
+        </div>}
+        {!needsMember && loading && <p className="tone-muted">Loading plant context for {tag}...</p>}
 
         {!loading && !prefill && error && <div role="alert" className="notice err">{error}</div>}
         {prefill && !loading && (
@@ -170,7 +182,7 @@ export const RaiseChangeRequestModal: React.FC<RaiseChangeRequestModalProps> = (
               {prefill.is_critical_path && (
                 <p className="tone-ai">
                   Check the critical path. The unvalidated margin estimate is
-                  {prefill.ppc_lp_lpo_usd_per_day != null ? ` $${prefill.ppc_lp_lpo_usd_per_day.toLocaleString()}/day` : " unavailable"}.
+                  {" "}{dailyMargin(prefill.ppc_lp_lpo_usd_per_day)}.
                 </p>
               )}
             </div>

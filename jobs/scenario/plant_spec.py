@@ -90,8 +90,8 @@ def build_scenario_config() -> ScenarioConfig:
         ot_h2_tag="REFA.DHT.FI_5101.PV",
         planned_duration_days=28,
         budget_target_usd=22_000_000,
-        ppc_lp_lpo_usd_per_day=1_979_059,
         workshop_default_lpo_usd_per_day=2_000_000,
+        workshop_default_lpo_provenance="SCENARIO_ASSUMPTION",
         ap_networks_benchmarks=ApNetworksBenchmarks(
             industry_avg_scope_growth_pct=19.0,
             top_quartile_scope_growth_pct=7.0,
@@ -108,9 +108,9 @@ def build_scenario_config() -> ScenarioConfig:
         areas=[f"510-{c}" for c in ("A", "B", "C", "D", "E", "F", "G")],
         data_generation_split={
             "structured_deterministic": (
-                "Python (jobs/scenario/): process physics, PPC EQ-07/WM-3/LP parameters, equipment master, "
-                "plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late changes, "
-                "5 pyDEXPI 2.0.1 XML sheets, Master Blinds List CSV, fixtures, and SHA-256 manifest.json."
+                "PPC owns the plant, its readings, schedule, orders and economics (data/upstream/). "
+                "Python (jobs/scenario/) packages the workshop: plot plan, 6 isolation envelopes (112 boundary valves), 200 work requests, 29 late changes, "
+                "fixtures, and SHA-256 manifest.json."
             ),
             "unstructured_and_visual": (
                 "AI-assisted authoring: 5 interactive ISA 5.1 / ISO 10628-2 P&ID SVGs "

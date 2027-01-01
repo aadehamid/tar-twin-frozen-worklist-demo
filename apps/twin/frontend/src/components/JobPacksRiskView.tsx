@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
+import { operatingMonths as MONTHS } from "../operatingHistory";
 import { twinApi } from "../api";
-import type { DiscoveryCaseRecord, DiscoveryRiskResponse, JobPacksResponse, WorkPackageRecord } from "../types";
+import type { WorkPackageRecord } from "../types";
 import { OrderSources } from "./OrderSources";
-import { useRead } from "../decisionData";
+import { useDraft, useEditableRead, useRead } from "../decisionData";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface JobPacksRiskViewProps {
@@ -17,88 +18,26 @@ interface JobPacksRiskViewProps {
   onSelectTag: (tag: string) => void;
 }
 
-const MONTHS = [
-  "T-12", "T-11", "T-10", "T-9", "T-8", "T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "T-0",
-];
-
 function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
 }
 
 type ReviewAction = "comment" | "acknowledge_revision" | "flag_field_constraint";
 
-// Keep drafts in this view only. A response for an older save cannot clear
-// edits made while it was in flight or attach them to a different revision.
-function useDraft<T extends object>(key: string, initial: T) {
-  const [all, setAll] = useState<Record<string, T>>({});
-  const value = all[key] ?? initial;
-  function edit(patch: Partial<T>) {
-    setAll((prev) => ({ ...prev, [key]: { ...(prev[key] ?? initial), ...patch } }));
-  }
-  function saved() {
-    setAll((prev) => {
-      if (prev[key] !== value) return prev;
-      const copy = { ...prev };
-      delete copy[key];
-      return copy;
-    });
-  }
-  return [value, edit, saved] as const;
-}
-
 export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedTag, shift, exerciseId, token, theme, onSelectTag }: JobPacksRiskViewProps) {
-  const [jobPacksState, setJobPacksState] = useState<{ key: string; data: JobPacksResponse } | null>(null);
-  const [riskState, setRiskState] = useState<{ key: string; data: DiscoveryRiskResponse } | null>(null);
-  const [execCasesState, setExecCasesState] = useState<{ key: string; cases: DiscoveryCaseRecord[] } | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ key: string; text: string; failed: boolean } | null>(null);
 
-  const reqKey = `${exerciseId}:${asOfMonth}`;
-  const reqKeyRef = useRef<string>(reqKey);
-  const requestGenRef = useRef<number>(0);
-
-  useEffect(() => {
-    reqKeyRef.current = reqKey;
-    requestGenRef.current += 1;
-  }, [reqKey]);
-
-  const loadAll = useCallback(async () => {
-    const targetKey = `${exerciseId}:${asOfMonth}`;
-    const gen = ++requestGenRef.current;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [jp, dr, ec] = await Promise.all([
-        twinApi.jobPacks(asOfMonth, exerciseId, token),
-        twinApi.discoveryRisk(asOfMonth, exerciseId, token),
-        asOfMonth === "T-0"
-          ? twinApi.discoveryCases(exerciseId, token)
-          : Promise.resolve({ unit_id: "5A", exercise_id: exerciseId, exercise_epoch: 1, cases: [] }),
-      ]);
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      setJobPacksState({ key: targetKey, data: jp });
-      setRiskState({ key: targetKey, data: dr });
-      setExecCasesState({ key: targetKey, cases: ec.cases });
-      setLoading(false);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      setJobPacksState(null);
-      setRiskState(null);
-      setExecCasesState(null);
-      setLoading(false);
-      setLoadError(err instanceof Error ? err.message : "Failed to load Wave B job packs and discovery risk");
-    }
-  }, [asOfMonth, exerciseId, token]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  const syncedJobPacks = jobPacksState && jobPacksState.key === reqKey ? jobPacksState.data : null;
-  const syncedRisk = riskState && riskState.key === reqKey ? riskState.data : null;
-  const syncedExecCases = execCasesState && execCasesState.key === reqKey ? execCasesState.cases : [];
+  const reqKey = JSON.stringify([exerciseId, asOfMonth]);
   const isHistoricalReadOnly = asOfMonth !== "T-0";
+  const plan = useEditableRead(reqKey, async (signal) => {
+    const [packs, risk, discovery] = await Promise.all([
+      twinApi.jobPacks(asOfMonth, exerciseId, token, signal),
+      twinApi.discoveryRisk(asOfMonth, exerciseId, token, signal),
+      isHistoricalReadOnly ? null : twinApi.discoveryCases(exerciseId, token, signal),
+    ]);
+    return { packs, risk, cases: discovery?.cases ?? [] };
+  });
+  const { packs: syncedJobPacks, risk: syncedRisk, cases: syncedExecCases = [] } = plan.data ?? {};
 
   const selectedPkg: WorkPackageRecord | null = useMemo(() => {
     if (!syncedJobPacks) return null;
@@ -110,11 +49,13 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   const permitPlan = useRead(selectedPkg?.planning_basis?.assignments ? reqKey : null,
     (signal) => twinApi.scheduleSimops(asOfMonth, exerciseId, token, signal));
 
-  // A write can finish after a row switch. Keep its message with the originating pack,
-  // even when the write creates a new revision and the old drafts no longer apply.
-  const packKey = JSON.stringify([reqKey, syncedJobPacks?.exercise_epoch, selectedTag, selectedPkg?.package_id]);
-  const currentNotice = notice?.key === packKey ? notice : null;
-  const showMessage = (text: string, failed = false) => setNotice({ key: packKey, text, failed });
+  // Keep the receipt with its original selection through a failed reload or a reset.
+  // The draft itself must match the issued package, revision and epoch.
+  const noticeKey = JSON.stringify([reqKey, selectedTag]);
+  const currentNotice = notice?.key === noticeKey ? notice : null;
+  const showMessage = (text: string, failed = false) => setNotice({ key: noticeKey, text, failed });
+  const showError = (text: string) => showMessage(text, true);
+  const packKey = JSON.stringify([noticeKey, syncedJobPacks?.exercise_epoch, selectedPkg?.package_id]);
   const revision = JSON.stringify([packKey, selectedPkg?.current_revision?.revision_id]);
   const contractors = selectedPkg?.eligible_contractors ?? [];
   const [choice, choose] = useDraft(revision, { id: "" });
@@ -131,7 +72,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
 
   // Filter If-Found kits strictly to kits matching the chosen discovery equipment tag and API 579 part
   const matchingKitsForCase = useMemo(() => {
-    if (!syncedRisk) return [];
+    if (!syncedRisk?.monte_carlo) return [];
     return syncedRisk.if_found_kits.filter(
       (k) =>
         k.equipment_tags.includes(caseTag.trim()) &&
@@ -140,149 +81,108 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   }, [syncedRisk, caseTag, caseApiPart]);
 
   const caseKitCode = matchingKitsForCase.find((k) => k.item_code === draft.kitCode)?.item_code ?? "";
-  const canLogCase = !isHistoricalReadOnly && caseSummary.trim().length >= 5 && caseTag.trim() !== ""
+  const canLogCase = !plan.saving && !isHistoricalReadOnly && caseSummary.trim().length >= 5 && caseTag.trim() !== ""
     && caseHours !== "" && caseCost !== "" && syncedRisk?.valid_api_579_parts.includes(caseApiPart);
 
-  function replacePackageIfCurrent(targetKey: string, gen: number, updated: WorkPackageRecord) {
-    if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-    setJobPacksState((prev) => {
-      if (!prev || prev.key !== targetKey) return prev;
-      return {
-        ...prev,
-        data: {
-          ...prev.data,
-          packages: prev.data.packages.map((p) => (p.package_id === updated.package_id ? updated : p)),
-        },
-      };
+  function replacePackage(updated: WorkPackageRecord) {
+    plan.update((previous) => {
+      const packs = previous.packs;
+      const packages = packs.packages.map((p) => p.package_id === updated.package_id ? updated : p);
+      return { ...previous, packs: { ...packs, packages } };
     });
   }
 
-  async function handleSimulateScopeEdit() {
+  function handleSimulateScopeEdit() {
     if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
     setNotice(null);
-    try {
-      const updated = await twinApi.recordJobPackScopeEdit(
-        selectedPkg.package_id,
-        {
-          change_summary: `Added supplementary UT thickness grid on ${selectedPkg.equipment_tag} nozzles`,
-          expected_epoch: syncedJobPacks.exercise_epoch,
-        },
-        asOfMonth,
-        exerciseId,
-        token,
+    return plan.save(() => twinApi.recordJobPackScopeEdit(
+      selectedPkg.package_id,
+      {
+        change_summary: `Added supplementary UT thickness grid on ${selectedPkg.equipment_tag} nozzles`,
+        expected_epoch: syncedJobPacks.exercise_epoch,
+      },
+      asOfMonth,
+      exerciseId,
+      token,
+    ), (updated) => {
+      replacePackage(updated);
+      showMessage(
+        `Recorded scope edit on ${selectedPkg.package_id}; revision ${updated.current_revision?.revision_id ?? "current"} is now stale.`,
       );
-      replacePackageIfCurrent(targetKey, gen, updated);
-      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
-        showMessage(
-          `Recorded scope edit on ${selectedPkg.package_id}; revision ${updated.current_revision?.revision_id ?? "current"} is now stale.`,
-        );
-      }
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      showMessage(err instanceof Error ? err.message : "Failed to record scope edit", true);
-      void loadAll();
-    }
+    }, showError);
   }
 
-  async function handleIssueRevision() {
+  function handleIssueRevision() {
     if (!selectedPkg || !syncedJobPacks || revisionLocked) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
     setNotice(null);
-    try {
-      const updated = await twinApi.createJobPackRevision(
-        selectedPkg.package_id,
-        {
-          revision_note: "Issued refreshed immutable revision incorporating latest scope edits and P&ID redlines.",
-          redline_summary: `Updated weld-zone redlines on ${selectedPkg.sheet || "U5A-PID-001"}`,
-          expected_epoch: syncedJobPacks.exercise_epoch,
-        },
-        asOfMonth,
-        exerciseId,
-        token,
+    return plan.save(() => twinApi.createJobPackRevision(
+      selectedPkg.package_id,
+      {
+        revision_note: "Issued refreshed immutable revision incorporating latest scope edits and P&ID redlines.",
+        redline_summary: `Updated weld-zone redlines on ${selectedPkg.sheet || "U5A-PID-001"}`,
+        expected_epoch: syncedJobPacks.exercise_epoch,
+      },
+      asOfMonth,
+      exerciseId,
+      token,
+    ), (updated) => {
+      replacePackage(updated);
+      showMessage(
+        `Issued immutable ${updated.current_revision?.revision_id ?? "new revision"} for ${selectedTag}. The previous revision is archived.`,
       );
-      replacePackageIfCurrent(targetKey, gen, updated);
-      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
-        showMessage(
-          `Issued immutable ${updated.current_revision?.revision_id ?? "new revision"} for ${selectedTag}. The previous revision is archived.`,
-        );
-      }
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      showMessage(err instanceof Error ? err.message : "Failed to issue new revision", true);
-      void loadAll();
-    }
+    }, showError);
   }
 
-  async function handleSubmitContractorReview(e: React.FormEvent) {
+  function handleSubmitContractorReview(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedPkg || !selectedPkg.current_revision || !syncedJobPacks || isHistoricalReadOnly) return;
     if (outside && contractorAction === "acknowledge_revision") return;
     if (!contractorId || contractorNote.trim().length < 3) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
+    const revisionId = selectedPkg.current_revision.revision_id;
     setNotice(null);
-    try {
-      const updated = await twinApi.addContractorReview(
-        selectedPkg.package_id,
-        {
-          contractor_id: contractorId,
-          action: contractorAction,
-          note: contractorNote.trim(),
-          expected_revision_id: selectedPkg.current_revision.revision_id,
-          expected_epoch: syncedJobPacks.exercise_epoch,
-        },
-        asOfMonth,
-        exerciseId,
-        token,
-      );
-      replacePackageIfCurrent(targetKey, gen, updated);
-      if (reqKeyRef.current === targetKey && requestGenRef.current === gen) {
-        savedReview();
-        showMessage(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
-      }
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      showMessage(err instanceof Error ? err.message : "Failed to submit contractor review", true);
-      void loadAll();
-    }
+    return plan.save(() => twinApi.addContractorReview(
+      selectedPkg.package_id,
+      {
+        contractor_id: contractorId,
+        action: contractorAction,
+        note: contractorNote.trim(),
+        expected_revision_id: revisionId,
+        expected_epoch: syncedJobPacks.exercise_epoch,
+      },
+      asOfMonth,
+      exerciseId,
+      token,
+    ), (updated) => {
+      replacePackage(updated);
+      savedReview();
+      showMessage(`Logged ${contractorAction.replaceAll("_", " ")} from ${contractorId} on ${selectedPkg.package_id}.`);
+    }, showError);
   }
 
-  async function handleLogDiscoveryCase(e: React.FormEvent) {
+  function handleLogDiscoveryCase(e: React.FormEvent) {
     e.preventDefault();
     if (!syncedRisk || !canLogCase) return;
-    const targetKey = reqKey;
-    const gen = ++requestGenRef.current;
     setNotice(null);
-    try {
-      const created = await twinApi.logDiscoveryCase(
-        {
-          equipment_tag: caseTag.trim(),
-          shift_number: caseShift,
-          finding_summary: caseSummary.trim(),
-          api_579_part: caseApiPart,
-          if_found_kit_code: caseKitCode || null,
-          estimated_additional_hours: Number(caseHours),
-          estimated_additional_cost_usd: Number(caseCost),
-          expected_epoch: syncedRisk.exercise_epoch,
-        },
-        exerciseId,
-        token,
-      );
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
+    return plan.save(() => twinApi.logDiscoveryCase(
+      {
+        equipment_tag: caseTag.trim(),
+        shift_number: caseShift,
+        finding_summary: caseSummary.trim(),
+        api_579_part: caseApiPart,
+        if_found_kit_code: caseKitCode || null,
+        estimated_additional_hours: Number(caseHours),
+        estimated_additional_cost_usd: Number(caseCost),
+        expected_epoch: syncedRisk.exercise_epoch,
+      },
+      exerciseId,
+      token,
+    ), (created) => {
       savedCase();
-      const freshCases = await twinApi.discoveryCases(exerciseId, token);
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      setExecCasesState({ key: targetKey, cases: freshCases.cases });
       showMessage(
         `Logged ${created.case_id} on ${created.equipment_tag} (shift ${created.shift_number}) pending engineering disposition.`,
       );
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || requestGenRef.current !== gen) return;
-      showMessage(err instanceof Error ? err.message : "Failed to log discovery case", true);
-    }
+      plan.retry();
+    }, showError);
   }
 
   // High-contrast theme-aware palettes (>= 4.5:1 on both dark #202226 and light #ffffff backgrounds)
@@ -359,7 +259,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
   );
 
   const sCurveData = useMemo(() => {
-    if (!syncedRisk) return [];
+    if (!syncedRisk?.monte_carlo) return [];
     const pts = syncedRisk.monte_carlo.s_curve_points;
     const mc = syncedRisk.monte_carlo;
     return [
@@ -426,14 +326,16 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
         </div>
       )}
 
-      {loadError && <div className="notice err" role="alert">{loadError}</div>}
+      {plan.error && <div className="notice err" role="alert">
+        {plan.error} <button className="btn-subtle" onClick={plan.retry}>Try again</button>
+      </div>}
       {currentNotice && (
         <div className={currentNotice.failed ? "notice err" : "wave-a-advisory-box"}
           role={currentNotice.failed ? "alert" : "status"}>
           {currentNotice.text}
         </div>
       )}
-      {loading && !syncedJobPacks && <div className="wave-a-panel">Loading Unit 5A job packs and ERP readiness...</div>}
+      {plan.loading && <div className="wave-a-panel">Loading Unit 5A job packs and ERP readiness...</div>}
 
       {syncedJobPacks && syncedRisk && (
         <>
@@ -441,9 +343,9 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">ERP source ({syncedJobPacks.erp_readiness.as_of_month})</span>
               <strong className="wave-a-metric-val">
-                {syncedJobPacks.erp_readiness.envelope.data_mode === "ppc_live"
-                  ? "PPC ERPNext live"
-                  : "PPC unit5a-v2 projection"}
+                {syncedJobPacks.erp_readiness.envelope.source_system.startsWith("ppc_world_model_v2")
+                  ? "PPC World Model v2"
+                  : syncedJobPacks.erp_readiness.envelope.data_mode === "ppc_live" ? "PPC ERPNext live" : "Issued ERP register"}
               </strong>
             </div>
             <div className="wave-a-metric">
@@ -463,12 +365,14 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Discovery P50 / P80 ({syncedRisk.as_of_month})</span>
               <strong className="wave-a-metric-val tabular-nums">
-                {fmtUsd(syncedRisk.monte_carlo.p50_cost_usd)} / {fmtUsd(syncedRisk.monte_carlo.p80_cost_usd)}
+                {syncedRisk.monte_carlo
+                  ? `${fmtUsd(syncedRisk.monte_carlo.p50_cost_usd)} / ${fmtUsd(syncedRisk.monte_carlo.p80_cost_usd)}`
+                  : "Not established"}
               </strong>
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Discovery P90 hours</span>
-              <strong className="wave-a-metric-val tabular-nums">{syncedRisk.monte_carlo.p90_hours} h</strong>
+              <strong className="wave-a-metric-val tabular-nums">{syncedRisk.monte_carlo ? `${syncedRisk.monte_carlo.p90_hours} h` : "Not established"}</strong>
             </div>
           </div>
 
@@ -517,6 +421,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
               </div>
             </div>
             <div className="wave-a-panel">
+              {syncedRisk.monte_carlo ? <>
               <PlotlyChart
                 data={sCurveData}
                 layout={sCurveLayout}
@@ -529,7 +434,9 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                 {fmtUsd(syncedRisk.deterministic_base_scope.planned_cost_usd)}, {syncedRisk.deterministic_base_scope.record_count} Base assets) is separated from historical 2025 Emergent (
                 {fmtUsd(syncedRisk.historical_growth_buckets_2025.Emergent?.actual_cost_usd ?? 0)}) and Discovery (
                 {fmtUsd(syncedRisk.historical_growth_buckets_2025.Discovery?.actual_cost_usd ?? 0)}) buckets.
+                {" "}{syncedRisk.operating_basis}
               </p>
+              </> : <p>Discovery cost is not established. Check the issued operating history and prior work records.</p>}
             </div>
           </div>
 
@@ -604,7 +511,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     <button
                       type="button"
                       className="btn-subtle"
-                      disabled={revisionLocked}
+                      disabled={revisionLocked || plan.saving}
                       onClick={handleSimulateScopeEdit}
                     >
                       Record scope edit
@@ -612,7 +519,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                     <button
                       type="button"
                       className="btn-subtle"
-                      disabled={revisionLocked}
+                      disabled={revisionLocked || plan.saving}
                       onClick={handleIssueRevision}
                     >
                       Issue new revision
@@ -714,7 +621,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                   <button
                     type="submit"
                     className="btn-subtle"
-                    disabled={isHistoricalReadOnly || (outside && contractorAction === "acknowledge_revision") ||
+                    disabled={plan.saving || isHistoricalReadOnly || (outside && contractorAction === "acknowledge_revision") ||
                       !selectedPkg.current_revision || !contractorId || contractorNote.trim().length < 3}
                   >
                     Submit contractor entry
@@ -765,43 +672,7 @@ export function JobPacksRiskView({ onOpenPid, asOfMonth, setAsOfMonth, selectedT
                 </table>
               </div>
 
-              <h4>
-                Tabular discovery priors ({syncedRisk.model_predictions.provenance},{" "}
-                {syncedRisk.model_predictions.model_backend.replaceAll("_", " ")})
-              </h4>
               <p className="wave-a-footnote">{syncedRisk.model_predictions.model_note}</p>
-              {syncedRisk.model_predictions.cutoff_status !== "available_as_of_t0" ? (
-                <p className="wave-a-advisory-box">
-                  Offline tabular snapshot is anchored at T-0 and withheld during earlier {syncedRisk.as_of_month} replays (INFO-001).
-                </p>
-              ) : (
-                <div className="wave-a-psv-scroll">
-                  <table className="wave-a-table">
-                    <thead>
-                      <tr>
-                        <th>Asset</th>
-                        <th>IOW status</th>
-                        <th>Discovery prob.</th>
-                        <th>Exp. hours</th>
-                        <th>RBWS flag</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {syncedRisk.model_predictions.asset_predictions.slice(0, 10).map((row) => (
-                        <tr key={row.equipment_tag}>
-                          <td>
-                            <strong>{row.equipment_tag}</strong>
-                          </td>
-                          <td>{row.latest_iow_status.replaceAll("_", " ")}</td>
-                          <td className="tabular-nums">{Math.round(row.discovery_probability * 100)}%</td>
-                          <td className="tabular-nums">{row.expected_discovery_hours} h</td>
-                          <td>{row.rbws_repeat_no_defect_flag ? "Repeat no-defect" : "Active risk"}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
             </div>
 
             <div className="wave-a-panel">

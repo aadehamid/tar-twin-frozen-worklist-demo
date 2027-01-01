@@ -385,6 +385,13 @@ def test_offline_guard_and_env_scrub_run_real_harness_helpers(monkeypatch) -> No
     monkeypatch.setenv("IMPACTWEB_URL", "http://example.invalid")
     monkeypatch.setenv("NEO4J_URI", "bolt://example.invalid:7687")
     monkeypatch.setenv("TWIN_SYNC_TOKEN", "secret-token")
+    monkeypatch.setenv("WORLD_BUNDLE_DIR", "private-folder")
+    monkeypatch.setenv("WORLD_BUNDLE_URL", "https://ppc.example")
+    for live in (False, True):
+        with ev._isolated_eval_env(use_live=live, model_override=None):
+            assert os.getenv("WORLD_BUNDLE_DIR") is None and os.getenv("WORLD_BUNDLE_URL") is None
+        assert os.environ["WORLD_BUNDLE_DIR"] == "private-folder"
+        assert os.environ["WORLD_BUNDLE_URL"] == "https://ppc.example"
     with ev._isolated_eval_env(use_live=False, model_override=None):
         assert "IMPACTWEB_URL" not in os.environ
         assert "NEO4J_URI" not in os.environ
@@ -401,6 +408,7 @@ def test_local_baseline_runs_offline_restores_env_and_is_not_release_passed() ->
     assert dict(os.environ) == env_before
     assert list(sys.path) == path_before
     assert report["spend"]["calls"] == 0
+    assert report["operating_source"] == "invented planning fixture"
     assert report["release_eligible"] is False
     assert report["passed"] is False
     assert report["metrics"]["wrong"] == 0, report["wrong_cases"]

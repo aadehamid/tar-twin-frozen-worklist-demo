@@ -88,7 +88,7 @@ type RequestOptions = {
   extraHeaders?: Record<string, string>; signal?: AbortSignal;
 };
 
-export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+export function apiHeaders(path: string, options: RequestOptions = {}): Record<string, string> {
   const headers: Record<string, string> = { ...(options.extraHeaders ?? {}) };
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -105,6 +105,11 @@ export async function apiResponse(path: string, options: RequestOptions = {}): P
       headers["X-Act-As-Role"] = actAs;
     }
   }
+  return headers;
+}
+
+export async function apiResponse(path: string, options: RequestOptions = {}): Promise<Response> {
+  const headers = apiHeaders(path, options);
   const resp = await fetch(apiUrl(path), {
     signal: options.signal, method: options.method ?? "GET",
     headers,
@@ -131,15 +136,15 @@ export function twinDocumentFileUrl(filename: string): string {
   return apiUrl(`/api/v1/documents/${encodeURIComponent(filename)}`);
 }
 
-export async function fetchSvgText(sheetNo: string): Promise<string> {
-  const resp = await fetch(apiUrl(`/api/v1/plant/sheets/${encodeURIComponent(sheetNo)}.svg`));
+export async function fetchSvgText(sheetNo: string, signal?: AbortSignal): Promise<string> {
+  const resp = await fetch(apiUrl(`/api/v1/plant/sheets/${encodeURIComponent(sheetNo)}.svg`), { signal });
   if (!resp.ok) throw new Error(`Unable to load P&ID sheet ${sheetNo}`);
   return await resp.text();
 }
 
 export const twinApi = {
   authMode: () =>
-    apiFetch<{ auth_mode: string; impactweb_connected: boolean; ai_configured?: boolean; demo_open_access?: boolean }>(
+    apiFetch<{ auth_mode: string; impactweb_connected: boolean; ai_configured?: boolean; demo_open_access?: boolean; requires_membership?: boolean }>(
       "/api/v1/auth/mode"
     ),
   authMe: (token: string | null, exerciseId = "EX-DEMO") =>
@@ -200,9 +205,9 @@ export const twinApi = {
     apiFetch<FeaturedWalkthroughResponse>(
       `/api/v1/matching/featured-walkthrough?exercise_id=${encodeURIComponent(exerciseId)}`
     ),
-  labStep: (requestId: string, exerciseId = "EX-DEMO") =>
+  labStep: (requestId: string, exerciseId = "EX-DEMO", signal?: AbortSignal) =>
     apiFetch<LabStepResponse>(
-      `/api/v1/matching/lab/step/${encodeURIComponent(requestId)}?exercise_id=${encodeURIComponent(exerciseId)}`
+      `/api/v1/matching/lab/step/${encodeURIComponent(requestId)}?exercise_id=${encodeURIComponent(exerciseId)}`, { signal }
     ),
   labCompare: (exerciseId = "EX-DEMO") =>
     apiFetch<LabCompareResponse>(`/api/v1/matching/lab/compare?exercise_id=${encodeURIComponent(exerciseId)}`),
@@ -216,9 +221,9 @@ export const twinApi = {
     state: string;
     example_id?: string | null;
     use_live_ai: boolean;
-  }) =>
+  }, signal?: AbortSignal) =>
     apiFetch<SideQuestionsEvalResponse>("/api/v1/matching/side-questions/evaluate", {
-      method: "POST",
+      method: "POST", signal,
       body: payload,
     }),
 
@@ -249,6 +254,8 @@ export const twinApi = {
     saveName?: string,
     token?: string | null,
     options?: {
+      month?: string;
+      signal?: AbortSignal;
       budgetMode?: "usd" | "hours";
       hoursTarget?: number;
       forceIncludeIds?: string[];
@@ -257,10 +264,12 @@ export const twinApi = {
   ) =>
     apiFetch<CutLineResult>("/api/v1/cut-line/evaluate", {
       method: "POST",
+      signal: options?.signal,
       body: {
         exercise_id: exerciseId,
         budget_usd: budgetUsd,
         budget_mode: options?.budgetMode ?? "usd",
+        as_of_month: options?.month ?? "T-0",
         ...(options?.hoursTarget !== undefined ? { hours_target: options.hoursTarget } : {}),
         ...(options?.forceIncludeIds?.length ? { force_include_ids: options.forceIncludeIds } : {}),
         ...(options?.forceExcludeIds?.length ? { force_exclude_ids: options.forceExcludeIds } : {}),
@@ -276,18 +285,18 @@ export const twinApi = {
     apiFetch<AssetContextResponse>(
       `/api/v1/plant/equipment/${encodeURIComponent(tag)}/context?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }
     ),
-  debrief: (exerciseId = "EX-DEMO") =>
-    apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}`),
+  debrief: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
+    apiFetch<DebriefReport>(`/api/v1/debrief?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
 
   exploreSuggestions: () => apiFetch<ExploreSuggestion[]>("/api/v1/explore/suggestions"),
-  exploreQuery: (query: string, exerciseId = "EX-DEMO", allowExternalAi = false) =>
+  exploreQuery: (query: string, exerciseId = "EX-DEMO", allowExternalAi = false, signal?: AbortSignal) =>
     apiFetch<ExploreResponse>("/api/v1/explore/query", {
-      method: "POST",
+      method: "POST", signal,
       body: { exercise_id: exerciseId, query, allow_external_ai: allowExternalAi },
     }),
-  adhocCypher: (question: string, exerciseId = "EX-DEMO", allowExternalAi = true, allowLocalFallback = true) =>
+  adhocCypher: (question: string, exerciseId = "EX-DEMO", allowExternalAi = true, allowLocalFallback = true, signal?: AbortSignal) =>
     apiFetch<AdhocCypherResponse>("/api/v1/explore/adhoc-cypher", {
-      method: "POST",
+      method: "POST", signal,
       body: {
         exercise_id: exerciseId,
         question,
@@ -303,21 +312,21 @@ export const twinApi = {
     node_count: number;
     edge_count: number;
     use_ai: boolean;
-  }) =>
+  }, signal?: AbortSignal) =>
     apiFetch<GraphExplainResponse>("/api/v1/graph/explain", {
-      method: "POST",
+      method: "POST", signal,
       body: payload,
     }),
 
-  baseline: (exerciseId = "EX-DEMO") =>
-    apiFetch<BaselineSummary>(`/api/v1/baseline?exercise_id=${encodeURIComponent(exerciseId)}`),
-  kpis: (exerciseId = "EX-DEMO") =>
-    apiFetch<KpisSummary>(`/api/v1/kpis?exercise_id=${encodeURIComponent(exerciseId)}`),
-  valuePanel: (exerciseId = "EX-DEMO") =>
-    apiFetch<ValuePanelData>(`/api/v1/value?exercise_id=${encodeURIComponent(exerciseId)}`),
-  changeRequestPrefill: (tag: string, exerciseId = "EX-DEMO") =>
+  baseline: (exerciseId = "EX-DEMO", signal?: AbortSignal) =>
+    apiFetch<BaselineSummary>(`/api/v1/baseline?exercise_id=${encodeURIComponent(exerciseId)}`, { signal }),
+  kpis: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
+    apiFetch<KpisSummary>(`/api/v1/kpis?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
+  valuePanel: (exerciseId = "EX-DEMO", month = "T-0", signal?: AbortSignal) =>
+    apiFetch<ValuePanelData>(`/api/v1/value?exercise_id=${encodeURIComponent(exerciseId)}&as_of_month=${encodeURIComponent(month)}`, { signal }),
+  changeRequestPrefill: (tag: string, exerciseId = "EX-DEMO", month = "T-0") =>
     apiFetch<ChangeRequestPrefill>(
-      `/api/v1/change-requests/prefill?exercise_id=${encodeURIComponent(exerciseId)}&tag=${encodeURIComponent(tag)}`
+      `/api/v1/change-requests/prefill?exercise_id=${encodeURIComponent(exerciseId)}&tag=${encodeURIComponent(tag)}&as_of_month=${encodeURIComponent(month)}`
     ),
   raiseFromTwin: (payload: Record<string, unknown>, token: string | null) =>
     apiFetch<ChangeRequestRecord>("/api/v1/change-requests/raise-from-twin", {
@@ -325,18 +334,19 @@ export const twinApi = {
       body: payload,
       token,
     }),
-  telemetryIow: (asOfMonth = "T-0", equipmentTag?: string) => {
-    const qs = new URLSearchParams({ as_of_month: asOfMonth });
+  telemetryIow: (asOfMonth: string, exerciseId: string, equipmentTag?: string, signal?: AbortSignal) => {
+    const qs = new URLSearchParams({ as_of_month: asOfMonth, exercise_id: exerciseId });
     if (equipmentTag) qs.set("equipment_tag", equipmentTag);
-    return apiFetch<TelemetryIowResponse>(`/api/v1/telemetry/iow?${qs.toString()}`);
+    return apiFetch<TelemetryIowResponse>(`/api/v1/telemetry/iow?${qs.toString()}`, { signal });
   },
-  verifyIsolation: (equipmentTag: string, workType?: string) => {
-    const qs = workType ? `?work_type=${encodeURIComponent(workType)}` : "";
+  verifyIsolation: (equipmentTag: string, exerciseId: string, workType?: string, signal?: AbortSignal) => {
+    const qs = new URLSearchParams({ exercise_id: exerciseId });
+    if (workType) qs.set("work_type", workType);
     return apiFetch<IsolationVerifyResponse>(
-      `/api/v1/isolation/verify/${encodeURIComponent(equipmentTag)}${qs}`,
+      `/api/v1/isolation/verify/${encodeURIComponent(equipmentTag)}?${qs}`, { signal },
     );
   },
-  assessEngineering: (payload: {
+  assessEngineering: (exerciseId: string, payload: {
     equipment_tag: string;
     request_id?: string | null;
     proposed_deferral_cycle?: string;
@@ -346,10 +356,11 @@ export const twinApi = {
     changes_operating_envelope?: boolean | null;
     temporary_repair_extension?: boolean | null;
     as_of_month: string;
-  }) =>
-    apiFetch<EngineeringAssessResponse>("/api/v1/engineering/assess", {
+  }, signal?: AbortSignal) =>
+    apiFetch<EngineeringAssessResponse>(`/api/v1/engineering/assess?exercise_id=${encodeURIComponent(exerciseId)}`, {
       method: "POST",
       body: payload,
+      signal,
     }),
   jobPacks: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<JobPacksResponse>(
@@ -395,15 +406,15 @@ export const twinApi = {
       `/api/v1/job-packs/${encodeURIComponent(packageId)}/contractor-review?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
       { method: "POST", body: payload, token },
     ),
-  discoveryRisk: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  discoveryRisk: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<DiscoveryRiskResponse>(
       `/api/v1/discovery/risk?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
-  discoveryCases: (exerciseId = "EX-DEMO", token?: string | null) =>
+  discoveryCases: (exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<{ unit_id: string; exercise_id: string; exercise_epoch: number; cases: DiscoveryCaseRecord[] }>(
       `/api/v1/discovery/cases?exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
   logDiscoveryCase: (
     payload: {
@@ -432,20 +443,21 @@ export const twinApi = {
     payload: { max_direct_budget_usd: number; max_duration_days?: number; as_of_month: string },
     exerciseId = "EX-DEMO",
     token?: string | null,
+    signal?: AbortSignal,
   ) =>
     apiFetch<CutLineOptimizeResponse>(
       `/api/v1/schedule/cutline-optimize?exercise_id=${encodeURIComponent(exerciseId)}`,
-      { method: "POST", body: payload, token },
+      { method: "POST", body: payload, token, signal },
     ),
-  shadowScope: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  shadowScope: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<ShadowScopeResponse>(
       `/api/v1/execution/shadow-scope?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
-  handbackList: (exerciseId = "EX-DEMO", token?: string | null) =>
+  handbackList: (exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<HandbackListResponse>(
       `/api/v1/execution/handback?exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
   updateHandbackEvidence: (
     envelopeId: string,
@@ -497,9 +509,9 @@ export const twinApi = {
       `/api/v1/execution/handback/${encodeURIComponent(envelopeId)}/revoke?exercise_id=${encodeURIComponent(exerciseId)}`,
       { method: "POST", body: payload, token },
     ),
-  lifecycleLedgers: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null) =>
+  lifecycleLedgers: (asOfMonth = "T-0", exerciseId = "EX-DEMO", token?: string | null, signal?: AbortSignal) =>
     apiFetch<LifecycleLedgersResponse>(
       `/api/v1/ledgers/lifecycle?as_of_month=${encodeURIComponent(asOfMonth)}&exercise_id=${encodeURIComponent(exerciseId)}`,
-      { token },
+      { token, signal },
     ),
 };

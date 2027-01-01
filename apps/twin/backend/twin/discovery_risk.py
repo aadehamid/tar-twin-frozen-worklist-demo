@@ -14,7 +14,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from twin.job_packs_erp import ErpClient, RevisionConflictError, TAR_START_DT
-from twin.telemetry_iow import OtHistorianClient, VALID_MONTH_LABELS, _parse_aware_utc
+from twin.telemetry_iow import OtHistorianClient
+from twin.unit5a_history import ASSUMPTION, MONITORED_EQUIPMENT
+from twin.observable import VALID_MONTH_LABELS, _parse_aware_utc
 
 MONTE_CARLO_SEED = 20280501
 MONTE_CARLO_TRIALS = 2000
@@ -204,33 +206,6 @@ class DiscoveryRiskEngine:
             )
             conn.commit()
 
-    def _load_model_predictions(self, *, as_of_month: str) -> dict[str, Any]:
-        pred_path = self.data_dir / "scenario" / "discovery-predictions.json"
-        if pred_path.is_file():
-            doc = json.loads(pred_path.read_text(encoding="utf-8"))
-        else:
-            doc = {
-                "schema_version": "1.0.0",
-                "provenance": "SYNTHETIC",
-                "unit_id": "5A",
-                "model_backend": "deterministic_local_fallback",
-                "model_note": "Precomputed discovery-predictions.json not found; serving empty fallback.",
-                "asset_predictions": [],
-            }
-        # Strict INFO-001 cutoff invariance: T-0 offline predictions must NOT leak into earlier T-12..T-1 replays
-        if as_of_month != "T-0":
-            return {
-                **doc,
-                "snapshot_as_of_month": "T-0",
-                "cutoff_status": "withheld_before_t0_snapshot",
-                "asset_predictions": [],
-            }
-        return {
-            **doc,
-            "snapshot_as_of_month": "T-0",
-            "cutoff_status": "available_as_of_t0",
-        }
-
     def get_discovery_risk(
         self,
         *,
@@ -253,6 +228,15 @@ class DiscoveryRiskEngine:
         if iow_report is None:
             iow_report = self.ot_client.get_iow_drift(as_of_month=as_of_month)
         iow_by_eq = {s["equipment_tag"]: s for s in iow_report["streams"]}
+        # A missing instrument must never lower the forecast as if it recorded zero hours.
+        can_estimate = bool(actuals) and MONITORED_EQUIPMENT <= iow_by_eq.keys() and all(
+            s["publication_evidence_complete"] for s in iow_by_eq.values()
+        )
+        inherited = sorted(s["equipment_tag"] for s in iow_by_eq.values()
+                           if s["value_basis"] == ASSUMPTION)
+        operating_basis = ("Inherited assumptions for " + ", ".join(inherited) + "."
+                           if inherited else "World Model v2 operating history.")
+        operating_basis += " Operating limits are inherited assumptions."
         erp_snap = self.erp_client.materials_from(erp_doc, as_of_month)
         po_by_item = {p["item_code"]: p for p in erp_snap["purchase_orders"]}
 
@@ -278,19 +262,21 @@ class DiscoveryRiskEngine:
                 bucket_totals[bucket]["actual_cost_usd"] += actual_usd
                 bucket_totals[bucket]["count"] += 1
 
+            if not can_estimate:
+                continue
             hist_ratio = max(0.0, (actual_h - planned_h) / max(planned_h, 1.0))
             hist_cost_ratio = max(0.0, (actual_usd - planned_usd) / max(planned_usd, 1.0))
             no_defect = bool(act.get("no_defect_found", False))
 
             stream = iow_by_eq.get(tag)
-            cum_iow = int(stream["cumulative_excursion_hours_as_of"]) if stream else 0
+            cum_iow = stream["cumulative_excursion_hours_as_of"] if stream else None
             iow_status = str(stream["latest_iow_status_as_of"]) if stream else "no_iow_stream"
 
             base_p = 0.42 if bucket == "Discovery" else (0.28 if bucket == "Emergent" else (0.06 if no_defect else 0.14))
             iow_boost = (
                 0.38
                 if iow_status == "critical_exceedance"
-                else (0.22 if iow_status == "standard_exceedance" else (0.08 if cum_iow > 0 else 0.0))
+                else (0.22 if iow_status == "standard_exceedance" else (0.08 if cum_iow is not None and cum_iow > 0 else 0.0))
             )
             trigger_p = round(min(0.92, base_p + iow_boost), 3)
 
@@ -311,6 +297,7 @@ class DiscoveryRiskEngine:
                     "hist_cost_growth_ratio": round(hist_cost_ratio, 3),
                     "iow_status_as_of": iow_status,
                     "cumulative_iow_hours_as_of": cum_iow,
+                    "value_basis": stream["value_basis"] if stream else None,
                     "trigger_probability": trigger_p,
                     "min_growth": min_h,
                     "mode_growth": mode_h,
@@ -322,7 +309,7 @@ class DiscoveryRiskEngine:
         rng = random.Random(seed)
         trial_hours: list[float] = []
         trial_costs: list[float] = []
-        for _ in range(trials):
+        for _ in range(trials if can_estimate else 0):
             sim_h = 0.0
             sim_usd = 0.0
             for ap in asset_params:
@@ -338,7 +325,7 @@ class DiscoveryRiskEngine:
         trial_costs.sort()
 
         s_curve = []
-        for pct in range(0, 105, 5):
+        for pct in range(0, 105 if can_estimate else 0, 5):
             s_curve.append(
                 {
                     "percentile": pct,
@@ -362,11 +349,8 @@ class DiscoveryRiskEngine:
                 }
             )
 
-        if not actuals or self.erp_client.live or self.ot_client.live:
-            preds = {"snapshot_as_of_month": "T-0", "cutoff_status": "projection_unavailable",
-                     "model_backend": "withheld", "asset_predictions": []}
-        else:
-            preds = self._load_model_predictions(as_of_month=as_of_month)
+        preds = {"cutoff_status": "not_established", "model_backend": "withheld", "asset_predictions": [],
+                 "model_note": "No tabular prediction was issued with this operating history."}
         # Filter execution-shift discovery cases strictly by published_at_utc <= cutoff_dt (INFO-001)
         with self._lock:
             all_cases = copy.deepcopy(self._load_cases(exercise_id, exercise_epoch))
@@ -407,6 +391,7 @@ class DiscoveryRiskEngine:
                     "actual_cost_usd": round(bucket_totals["Discovery"]["actual_cost_usd"], 2),
                 },
             },
+            "operating_basis": operating_basis if can_estimate else "Operating evidence is not established.",
             "monte_carlo": {
                 "seed": seed,
                 "trials": trials,
@@ -422,7 +407,7 @@ class DiscoveryRiskEngine:
                 "mean_hours": round(sum(trial_hours) / len(trial_hours), 1),
                 "mean_cost_usd": round(sum(trial_costs) / len(trial_costs), 2),
                 "s_curve_points": s_curve,
-            },
+            } if can_estimate else None,
             "asset_risk_drivers": sorted(asset_params, key=lambda r: (-r["trigger_probability"], r["equipment_tag"])),
             "if_found_kits": kits_out,
             "model_predictions": preds,

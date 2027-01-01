@@ -206,7 +206,7 @@ jobs:
           assert s_docs == 200 and len(json.loads(docs_txt)) >= 10
           s_svg, svg_txt = req("http://127.0.0.1:8000/twin/api/v1/plant/sheets/510-PID-002.svg")
           assert s_svg == 200 and 'id="E_5101B"' in svg_txt
-          assert kpi["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] == 1979059
+          assert kpi["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] is None
           assert kpi["cold_eyes_checklist"]["total_gates"] == 5
 
           # 4. Warmup script against live Caddy edge

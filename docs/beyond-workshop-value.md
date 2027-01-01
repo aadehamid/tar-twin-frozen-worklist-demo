@@ -4,7 +4,7 @@ Prepared 2026-12-05 for Pearland Petroleum Corporation Refinery A Unit 5A (`TAR-
 
 ## Reading this roadmap after the workshop
 
-This December 5 document describes the `v1.0-workshop-baseline` tag. It preserves the original value hypotheses and does not describe the current release. The [walkthrough](walkthrough.md) covers the working prototype. The project uses PPC as the sole source of new plant evidence under D22 and D23. Site owners still control approvals.
+This December 5 document describes the `v1.0-workshop-baseline` tag. It preserves the original value hypotheses and does not describe the current release. The [walkthrough](walkthrough.md) covers the working prototype. The project uses PPC as the sole source of new plant evidence under D22, D23 and [D26](decisions.md). Only the World Model v2 bundle supplies the current operating history. The model names and figures in the original proposal below describe the workshop archive. Site owners still control approvals.
 
 The prototype now links dated evidence, engineering checks, pack revisions, parts, a shift schedule and prior findings to the Unit 5A map. PPC also supplies a synthetic exchanger study. These records support planning. They cannot establish field progress, permit effectiveness, cost savings or a shorter outage. For example, the five cuts leave all shared setups in place. Refilling the budget increases the estimate by 180 hours.
 

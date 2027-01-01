@@ -1209,7 +1209,7 @@ def test_compare_scope_no_basis_ignores_caller_budget_usd(tmp_path):
     assert doc["budget_usd"] is None
 
 
-def test_cypher_cache_key_separates_budget_usd():
+def test_cypher_cache_key_separates_budget_usd(client):
     from types import SimpleNamespace
 
     from twin.analyst_cypher import default_cache_key
@@ -1217,10 +1217,9 @@ def test_cypher_cache_key_separates_budget_usd():
 
     def _ev(budget):
         q = PlanningQuestion(view="clusters", panel="scope", budget_usd=budget, question="Show trades")
-        client_stub = SimpleNamespace(ppc_role="Planner")
-        state = SimpleNamespace(erp_client=client_stub, schedule_client=client_stub, ot_client=client_stub)
-        return SimpleNamespace(q=q, snapshot={"items": [], "epoch": 1, "frozen": False}, handback=None, state=state)
+        return SimpleNamespace(q=q, snapshot={"items": [], "epoch": 1, "frozen": False}, handback=None, state=client.app.state)
 
+    assert default_cache_key(_ev(16_000_000)) == default_cache_key(_ev(16_000_000))
     assert default_cache_key(_ev(16_000_000)) != default_cache_key(_ev(22_000_000))
     assert default_cache_key(_ev(None)) != default_cache_key(_ev(22_000_000))
 
@@ -1582,20 +1581,19 @@ def test_cypher_enforces_selected_sheet_and_envelope_and_renders_reading():
     assert "sheet" in render_cypher_reading(cypher, 3)
 
 
-def test_analyst_scope_isolates_sheet_and_envelope():
+def test_analyst_scope_isolates_sheet_and_envelope(client):
     from types import SimpleNamespace
 
     from twin.analyst import _scope
     from twin.planning_evidence import PlanningQuestion
 
     member = SimpleNamespace(user_id="u1", effective_role="planner", is_admin=False)
-    client_stub = SimpleNamespace(ppc_role="Planner")
-    state = SimpleNamespace(erp_client=client_stub, schedule_client=client_stub, ot_client=client_stub)
 
     def _ev(sheet, env):
         q = PlanningQuestion(view="pid", panel="pack", sheet=sheet, envelope=env, question="List equipment")
-        return SimpleNamespace(q=q, snapshot={"items": [], "epoch": 1, "frozen": False}, handback=None, state=state)
+        return SimpleNamespace(q=q, snapshot={"items": [], "epoch": 1, "frozen": False}, handback=None, state=client.app.state)
 
+    assert _scope(_ev("510-PID-001", "ENV-510-01"), member) == _scope(_ev("510-PID-001", "ENV-510-01"), member)
     assert _scope(_ev("510-PID-001", "ENV-510-01"), member) != _scope(_ev("510-PID-002", "ENV-510-01"), member)
     assert _scope(_ev("510-PID-002", "ENV-510-01"), member) != _scope(_ev("510-PID-002", "ENV-510-02"), member)
 

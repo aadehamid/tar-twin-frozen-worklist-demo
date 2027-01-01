@@ -384,7 +384,7 @@ def exposure(out, schedule, hours, reason):
     rate = Decimal(str(economics["lp_daily_outage_margin_usd"]))
     amount = rate * Decimal(hours) / 24
     out.fact(f"Conditional exposure is ${amount:,.2f} if {reason} extends the actual outage by {hours} h. "
-             f"The daily margin is ${rate:,.2f}.", economics["source_artifact"])
+             f"The daily margin is ${rate:,.2f}.", economics["lp_source"])
     out.warn("Illustrative lost margin only. The schedule does not establish the restart change.")
 
 
@@ -636,7 +636,7 @@ def timing(e, out, shift, previous, tag):
             out.warn("The outage margin is unavailable for this role and date.")
         else:
             out.fact(f"The planning case uses ${daily:,.2f} per day and ${total:,.2f} for the full window.",
-                     economics["source_artifact"])
+                     economics["lp_source"])
             out.warn("This is illustrative exposure. Actual production loss is unknown.")
     out.warn("These are planned dates. No live progress is implied.")
 

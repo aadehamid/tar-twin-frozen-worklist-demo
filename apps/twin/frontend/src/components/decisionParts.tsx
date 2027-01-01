@@ -25,6 +25,11 @@ export const label = (s: string) => s.replaceAll("_", " ");
 
 export function Source({ reads, id, page, name }: { reads: DecisionData; id: string; page: number; name: string }) {
   const item = reads.documents.find((doc) => doc.id === id);
+  if (item?.archive_only) return (
+    <a className="page-source" href={twinDocumentFileUrl(item.filename) + "?archive=true"} download title={item.title}>
+      {name}, page {page} · Download archive
+    </a>
+  );
   return item
     ? <a className="page-source" href={twinDocumentFileUrl(item.filename) + "#page=" + page} target="_blank"
         rel="noopener noreferrer" title={item.title}>{name}, page {page}<span aria-hidden="true"> ↗</span></a>

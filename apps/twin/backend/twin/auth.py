@@ -202,7 +202,7 @@ def resolve_authenticated_member(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
 
         row = STANDALONE_DEMO_USERS.get(user_id)
-        if row is None:
+        if row is None or exercise_id != "EX-DEMO":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
         if claim_email and claim_email != row["email"]:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token subject/email mismatch")
@@ -245,7 +245,7 @@ def resolve_authenticated_member(
                     )
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Not a member of exercise {exercise_id}")
         for row in STANDALONE_DEMO_USERS.values():
-            if row["email"] == email:
+            if row["email"] == email and exercise_id == "EX-DEMO":
                 return _with_admin_act_as(
                     request,
                     AuthenticatedMember(

@@ -406,7 +406,7 @@ def evaluate_cut_line(
     equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
     envelopes: list[dict[str, Any]] | None = None,
     temporary_repairs: list[dict[str, Any]] | None = None,
-    lpo_usd_per_day: int = 1_979_059,
+    lpo_usd_per_day: float | None = None,
 ) -> dict[str, Any]:
     """Rank active scope by USD or man-hours with craft bottlenecks, set-based what-if toggles, and direct vs shared setup breakdown."""
     rank = prepare_cut_line(
@@ -427,7 +427,7 @@ def prepare_cut_line(
     equipment_adjacency: dict[str, dict[str, list[dict[str, str]]]] | None = None,
     envelopes: list[dict[str, Any]] | None = None,
     temporary_repairs: list[dict[str, Any]] | None = None,
-    lpo_usd_per_day: int = 1_979_059,
+    lpo_usd_per_day: float | None = None,
 ) -> Callable[..., dict[str, Any]]:
     """Prepare a single ranking and its unmodified reference for one request."""
     mode = "hours" if budget_mode == "hours" else "usd"
@@ -761,11 +761,12 @@ def prepare_cut_line(
                         "request_id": rid,
                         "tag": str(tag),
                         "title": it.get("title", ""),
-                        "lpo_usd_per_day": int(lpo_usd_per_day),
+                        "lpo_usd_per_day": lpo_usd_per_day,
                         "message": (
                             f"Deferring critical-path scope {rid} ({it.get('title', '')}) on {tag} threatens the "
-                            f"R-5101/R-5102 catalyst reload window; each day of slip exposes ${int(lpo_usd_per_day):,}/day "
-                            "in PPC LP lost profit opportunity."
+                            "R-5101/R-5102 catalyst reload window. "
+                            + (f"The PPC LP estimates ${lpo_usd_per_day:,.2f}/day of lost profit opportunity."
+                               if lpo_usd_per_day is not None else "Lost profit opportunity is not established.")
                         ),
                     }
                 )

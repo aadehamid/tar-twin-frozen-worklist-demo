@@ -649,6 +649,7 @@ def default_cache_key(evidence: Any) -> tuple[Any, ...]:
     handback = evidence.handback if q.as_of_month == "T-0" else None
     revision = hashlib.sha256(json.dumps((versions, handback), separators=(",", ":")).encode()).hexdigest()
     return (
+        evidence.state.evidence_namespace,
         q.exercise_id,
         q.as_of_month,
         evidence.state.erp_client.ppc_role,

@@ -20,7 +20,7 @@ for p in (TWIN_BACKEND, IW_BACKEND):
         sys.path.insert(0, str(p))
 
 from impactweb.app import create_app as create_iw_app  # noqa: E402
-from twin.app import create_app as create_twin_app  # noqa: E402
+from world_bundle_example import planning_app  # noqa: E402
 from twin.execution_handback import detect_shadow_scope  # noqa: E402
 from twin.graph_store import ALLOWED_NODE_LABELS, ALLOWED_REL_TYPES  # noqa: E402
 from twin.lifecycle_ledgers import build_lifecycle_ledgers  # noqa: E402
@@ -44,7 +44,7 @@ def _auth_headers(sub: str = "usr-planner", email: str = "j.planner@demo.local")
 
 
 def _make_twin_client(*, db_path: Path | None = None) -> TestClient:
-    app = create_twin_app(
+    app = planning_app(
         scenario_dir=REPO_ROOT / "data" / "scenario",
         shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
         wave_b_db_path=db_path,
@@ -110,6 +110,52 @@ def test_slice_c1_graph_schema_4_2_slots_and_equipment_traversal():
     lo_query = captured_queries[2]
     assert "RETURN DISTINCT lo.id AS id, properties(lo) AS props ORDER BY id" in lo_query
     assert "WHERE ar.code = eq.area" in lo_query
+
+
+def test_schedule_links_reports_graph_available_parity_with_neo4j_store():
+    """MemoryPlantStore and /api/v1/graph/equipment/{tag}/schedule-links match Neo4jPlantStore graph_available parity."""
+    client = _make_twin_client()
+    hdrs = _auth_headers()
+
+    r_h5101 = client.get("/api/v1/graph/equipment/H-5101/schedule-links", headers=hdrs)
+    assert r_h5101.status_code == 200
+    h5101_links = r_h5101.json()
+    assert h5101_links.get("graph_available") is True
+    assert h5101_links["equipment_tag"] == "H-5101"
+    assert h5101_links["area"] == "510-D"
+    assert len(h5101_links["activities"]) >= 1
+    assert isinstance(h5101_links["permits"], list)
+    assert any(lo.get("object_id") == "RT-ZONE-5A-01" for lo in h5101_links["logistics_objects"])
+
+    # Direct MemoryPlantStore checks for known and unknown equipment tags
+    schedule_store = client.app.state.store
+    direct_known = schedule_store.get_equipment_schedule_links("H-5101")
+    assert direct_known.get("graph_available") is True
+    assert direct_known["area"] == "510-D"
+    assert len(direct_known["activities"]) >= 1
+
+    direct_unknown = schedule_store.get_equipment_schedule_links("NO-SUCH-EQUIP")
+    assert direct_unknown == {
+        "equipment_tag": "NO-SUCH-EQUIP",
+        "graph_available": True,
+        "activities": [],
+        "permits": [],
+        "logistics_objects": [],
+    }
+
+    # Non-T-0 request keeps schedule_available=False and empty links without falsely reporting graph_available=True
+    r_early = client.get(
+        "/api/v1/graph/equipment/H-5101/schedule-links",
+        params={"as_of_month": "T-3"},
+        headers=hdrs,
+    )
+    assert r_early.status_code == 200
+    early_links = r_early.json()
+    assert early_links["schedule_available"] is False
+    assert early_links.get("graph_available") is not True
+    assert early_links["activities"] == []
+    assert early_links["permits"] == []
+    assert early_links["logistics_objects"] == []
 
 
 def test_slice_c1_p6_schedule_simops_clashes_lpo_cutline_and_eval_experiment(tmp_path):
@@ -823,10 +869,10 @@ def test_slice_c3_multicycle_bow_wave_honest_rbws_and_separated_epm_value_claims
     rbws_by_tag = {item["equipment_tag"]: item for item in body["rbws_repeat_no_defect_candidates"]}
     assert {"D-5104", "D-5105", "D-5106", "E-5104"}.issubset(rbws_by_tag.keys())
 
-    # E-5104 has 246 h cumulative IOW excursions at T-0 -> MUST NOT be marked NII-eligible
+    # E-5104 has 212 h cumulative IOW excursions at T-0 -> MUST NOT be marked NII-eligible
     e5104 = rbws_by_tag["E-5104"]
     assert e5104["telemetry_evidence_status"] == "adverse_iow_excursions_recorded"
-    assert e5104["iow_excursion_hours_as_of"] == 246
+    assert e5104["iow_excursion_hours_as_of"] == 212
     assert e5104["nii_eligible_as_of"] is False
     assert "retain intrusive" in e5104["rbws_recommendation"].lower()
 

@@ -94,6 +94,19 @@ def test_issue_and_permission_checked_on_every_read(client, monkeypatch, asset):
         assert client.get(url).status_code == 503
 
 
+@pytest.mark.parametrize("section", ["activities", "permits", "logistics_objects"])
+def test_bay_needs_every_authorized_schedule_row(client, monkeypatch, section):
+    # The offline role can still read the header and review when a row is restricted.
+    schedule = client.app.state.schedule_client
+    assert schedule.world is None
+    original = schedule._v2_loader.schedule[section]
+    monkeypatch.setitem(original[0], "allowed_roles", ["Planner"])
+    header, rows, _ = schedule._issued_schedule("T-0")
+    assert header and rows["shift_reviews"] and len(rows[section]) < len(original)
+    for asset in ("study", "model"):
+        assert client.get(API + asset).status_code == 404, "drawing issued for a partial plan"
+
+
 def test_reject_changed_files_and_preserve_elevation_without_glb(client, tmp_path, monkeypatch):
     copy = tmp_path / "upstream"
     shutil.copytree(BAY, copy / BAY.name)

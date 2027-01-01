@@ -298,20 +298,21 @@ def main() -> int:
                 docs_json = json.loads(docs_raw)
                 assert s_docs == 200 and len(docs_json) == 18, f"Expected 18 supporting docs, got {len(docs_json)}"
                 s_pl, _pl_body, pl_hdrs = _http_with_headers(
-                    f"{tw_base}/api/v1/documents/art-u5a-02-plotly.html"
+                    f"{tw_base}/api/v1/documents/art-u5a-02-plotly.html?archive=true"
                 )
                 assert s_pl == 200 and "sandbox" in pl_hdrs.get("content-security-policy", ""), (
                     f"Stage 2 Plotly HTML check failed: status={s_pl}, headers={pl_hdrs}"
                 )
                 assert pl_hdrs.get("x-content-type-options") == "nosniff"
                 s_ot, ot_body, ot_hdrs = _http_with_headers(
-                    f"{tw_base}/api/v1/documents/art-u5a-08-otjson.json"
+                    f"{tw_base}/api/v1/documents/art-u5a-08-otjson.json?archive=true"
                 )
                 assert s_ot == 200 and "REFA.DHT.FI_5101.PV" in ot_body
                 assert ot_hdrs.get("x-content-type-options") == "nosniff"
+                assert ot_hdrs["content-disposition"].startswith('attachment; filename="archive-unit5a-v1-')
                 s_svg, svg_raw = request(f"{tw_base}/api/v1/plant/sheets/510-PID-002.svg")
                 assert s_svg == 200 and 'id="E_5101B"' in svg_raw
-                assert kpi_json["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] == 1979059
+                assert kpi_json["scope_growth_benchmark"]["ppc_lp_lpo_usd_per_day"] is None
                 assert kpi_json["cold_eyes_checklist"]["total_gates"] == 5
 
                 # 4. Run warmup_ai_cache.py natively on this platform against Twin

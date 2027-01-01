@@ -1,16 +1,9 @@
 #!/usr/bin/env python3
-"""Offline discovery-risk modeling harness with explicit local-checkpoint TabPFN support and deterministic Python fallback.
+"""Replay the archived Unit 5A discovery forecast offline.
 
-Runs completely offline with zero paid API keys required:
-- `--backend fallback` (or `--backend auto` when no local checkpoint is supplied): uses a deterministic,
-  transparent Empirical-Bayes logistic + log-ratio tabular model calibrated from PPC `unit5a-v2/`
-  (`TAR-5A-2025` 31-n6 actuals + Unit 5A IOW streams) and labels output `deterministic_local_fallback`.
-- `--backend tabpfn --model-checkpoint /path/to/checkpoint.ckpt`: disables telemetry/downloads, trains
-  strictly via Leave-One-Out cross-validation on cutoff-valid structural features for the Discovery-only
-  target (`scope_bucket == "Discovery"`), and labels output honestly as `tabpfn_local_checkpoint`.
-
-All outputs carry explicit `provenance: "SYNTHETIC"` and `model_backend` provenance so the Twin UI
-never presents synthetic demonstration priors as live plant failure forecasts.
+This reproduces the old unit5a-v2 exercise for comparison only. It can use a
+local checkpoint or the original deterministic fallback. The Twin calculates
+current risk from authorized World Model v2 readings in discovery_risk.py.
 """
 from __future__ import annotations
 
@@ -204,7 +197,7 @@ def _try_score_tabpfn_local_checkpoint(
     return out
 
 
-def generate_discovery_predictions(
+def generate_archived_predictions(
     *,
     data_dir: Path,
     backend: str = "auto",
@@ -237,6 +230,7 @@ def generate_discovery_predictions(
         raise ValueError(f"Unsupported backend {backend!r}; choose 'auto', 'fallback', or 'tabpfn'")
 
     return {
+        "archive_only": True,
         "schema_version": "1.1.0",
         "provenance": "SYNTHETIC",
         "unit_id": "5A",
@@ -248,28 +242,24 @@ def generate_discovery_predictions(
         "evaluation_scheme": eval_scheme,
         "target_definition": "Discovery scope bucket risk prior (API 571/581 & TAR-5A-2025 31-n6 actuals)",
         "model_note": (
-            "Synthetic demonstration discovery-risk priors calibrated from PPC Unit 5A TAR-5A-2025 actuals (31-n6) "
-            "and WM-3 API RP 584 IOW excursion history. Default 4 GB VM execution uses the deterministic local "
-            "fallback with zero external API keys; optional TabPFN runs strictly from a pinned local checkpoint "
-            "using Leave-One-Out CV on cutoff-valid features."
+            "Archive only. These synthetic predictions reproduce the former unit5a-v2 exercise. "
+            "Use the Twin and a verified World Model v2 bundle for a dated assessment."
         ),
         "asset_predictions": scored,
     }
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate offline Unit 5A discovery-risk predictions.")
+    parser = argparse.ArgumentParser(description="Replay the archived Unit 5A discovery forecast.")
+    parser.add_argument("--archive", action="store_true", required=True,
+                        help="Use the archived unit5a-v2 exercise. The Twin does not read this output.")
     parser.add_argument("--data-dir", type=Path, default=Path(__file__).resolve().parents[1] / "data")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=Path(__file__).resolve().parents[1] / "data" / "scenario" / "discovery-predictions.json",
-    )
+    parser.add_argument("--output", type=Path, required=True, help="Path for the archival replay.")
     parser.add_argument("--backend", choices=["auto", "fallback", "tabpfn"], default="auto")
     parser.add_argument("--model-checkpoint", type=Path, default=None)
     args = parser.parse_args()
 
-    payload = generate_discovery_predictions(
+    payload = generate_archived_predictions(
         data_dir=args.data_dir,
         backend=args.backend,
         model_checkpoint=args.model_checkpoint,
@@ -277,7 +267,7 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(
-        f"train_discovery_tabpfn: wrote {len(payload['asset_predictions'])} Unit 5A predictions "
+        f"train_discovery_tabpfn: wrote {len(payload['asset_predictions'])} archived Unit 5A predictions "
         f"using backend={payload['model_backend']} to {args.output}"
     )
     return 0

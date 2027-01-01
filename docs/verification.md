@@ -84,6 +84,30 @@ The three UTC round-trip checks (`instant_preserves_utc_second`, `instant_preser
 
 `starts_rejects_early_or_off_grid` checks 17 integers (`-4..12`) against private `_calculate()` on one task with `CAL-NIGHT` (`step=2`, `not_before_shift=1`) and zero links. It does not cover dependency links, multi-shift spans, or `simulate()`'s horizon ceiling.
 
+### Local Unit 5A history
+
+The [D26 reader](../data/upstream/world-bundle/README.md) verifies each observable issue against the publisher's contract. Run the [symbolic checks](../scripts/crosshair_unit5a_history.py) from the repository root in Bash.
+
+```bash
+PYTHONPATH="$PWD/apps/twin/backend:$PWD/tests" uv run --no-project --python 3.12 --with crosshair-tool==0.0.118 --with z3-solver==5.5.0.0 --with httpx --with pydantic python -m crosshair check --report_all --per_condition_timeout 10 scripts/crosshair_unit5a_history.py
+```
+
+Expect one confirmation for each `post:` line, including five for `estimate_delivery`. Check the source line numbers. An absent or inconclusive result leaves that claim open even if the command succeeds.
+
+| Check | Bounds |
+| --- | --- |
+| `resource_scope` | A mapped or unmapped role, optional grants on two resources, a writable view and a duplicate role |
+| `visible_receipts` | One header and a separately issued reading, with each receipt present or absent |
+| `inspection_candidate` | Two months, a missing or adverse first point, a required opening and 0 to 744 excursion hours in the second month |
+| `inspection_observation` | Either point of a normal pair. Test an alert, either exceedance, missing status, value, hours or month, positive hours, and a reading at or above the standard limit |
+| `temperature_link` | One reactor point and one estimate. Vary the stream, equipment, date, provenance and duplicate month |
+| `estimate_fields` | Change one of elapsed hours, aging rate and remaining hours to null, zero, 1.5, false or minus one |
+| `publication_key` | One nested publication, assessment or order status time. Whole seconds with Z, zero or nonzero fractions, or a UTC offset |
+| `estimate_delivery` | One planner at T-10 with three possible batches, a conflicting denial and a possible six-decimal alias. Check the series, assessment, reading, estimate header and estimate point separately through the D23 reader |
+| `workshop_label` | Whole dollars from -1 to 1 billion and either the assumption or derived label |
+
+These checks use invented inputs in memory. They exclude network access, persistent storage and browser behavior. The [reader tests](../tests/test_world_bundle.py) exercise both delivery paths. The [dated API tests](../tests/test_unit5a_history.py) and [generated examples](../tests/test_unit5a_properties.py) cover the observation calendar, role restrictions, gaps and rounding. A private trial cannot certify a released version.
+
 ## 4. Formal specs (Quint)
 
 The workflow is where bugs would hurt credibility most: a change slipping past the log, a baseline that moves, or the twin writing to IMPACT Web outside its workflow. It is specified in Quint, which is built on TLA, the same logic as TLA+, and can be checked with the Apalache or TLC model checkers ([Quint FAQ](https://quint.sh/faq)).
@@ -104,6 +128,14 @@ The [phase 0 spike](spikes/quint-worklist.md) wrote the first version of this sp
 From phase 4 the spec also covers exercises, the clock, roles, concurrent editors and the change process from [interactive-planning.md](interactive-planning.md).
 
 The same spec also produces example traces, such as "add after freeze, sync, review". A small test harness replays them against the real FastAPI services, which ties the spec to the code rather than letting it drift into a separate document. Sync and matching traces are replayed from phase 4, baseline and change traces from phase 6, and planning-mode traces in phase 8, each once the APIs they need exist.
+
+### The operating panel
+
+[`specs/operating_history.qnt`](../specs/operating_history.qnt) models the KPI panel's request, cancellation and retry logic in [useRead](../apps/twin/frontend/src/decisionData.ts). A request selects one of three months and one of two sessions. The session represents the exercise, viewer, role and scope revision. Only the first session has access. A reply can fail or lack temperature, sulfur or remaining life. Only the current attempt may update the display. An estimate requires both a temperature and a month in which the estimate is available. In this example it can first arrive in the second month.
+
+Run `quint verify specs/operating_history.qnt --invariant safe --max-steps 6` with Quint 0.35.0 and Apalache 0.62.4. The model permits a current request and two delayed responses. In separate disposable copies, replace the condition in `val accept` with `true`, then with `reply.session == selected.session and reply.month == selected.month`. Both changes must produce a counterexample. Restore the original and verify again. The check covers safety within this bound. It makes no assumption about eventual delivery.
+
+The model abstracts the transport and permissions. It cannot establish how other views handle a session change. The [operating panel test](../tests/e2e/test_twin_ui.py) delays two real replies, returns to a previous month, forces a failure and retries. The [session tests](../tests/e2e/test_unit5a_sessions.py) use an invented bundle and authenticated reads. They exercise guest entry, the bay, role changes, a deleted exercise, failed identity and work list reads and the phone question button. The [editing tests](../tests/e2e/test_unit5a_edits.py) cover failed handback and job pack refreshes, competing writes, discovery receipts and handback drafts by envelope and revision. The session tests return to a previous month, budget, work type or engineering answer while a read is pending or has failed. The [selection tests](../tests/e2e/test_unit5a_selection.py) check delayed or failed replies while a user changes equipment, drawing, question or role. The API tests check grants, cutoff and publication keys separately. The restart tests use a persistent test double and leave any earlier schedule untouched.
 
 ## Where Bend fits
 

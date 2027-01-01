@@ -139,9 +139,14 @@ export function AskTwinDrawer(props: AskTwinDrawerProps) {
     initialQuestion && initialQuestion.view === view ? initialQuestion : null;
 
   useEffect(() => {
-    if (open && activeInitialQuestion) {
-      containerRef.current?.scrollIntoView({ block: "nearest" });
-    }
+    if (!open) return;
+    // On a phone the map is above the question. After sign-in the inspector
+    // mounts again and restores its own scroll position first.
+    const stacked = window.matchMedia("(max-width: 850px)").matches;
+    if (!stacked && !activeInitialQuestion) return;
+    const frame = requestAnimationFrame(() =>
+      containerRef.current?.scrollIntoView({ block: stacked ? "start" : "nearest" }));
+    return () => cancelAnimationFrame(frame);
   }, [open, activeInitialQuestion?.nonce]);
 
   // A changed selection, user identity, or acting role cancels the old request

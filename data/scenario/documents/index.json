@@ -23,9 +23,9 @@
     {
       "id": "DOC-EML-02",
       "filename": "email-02-k5101-dry-gas-seal-late-add.eml",
-      "title": "Mandatory T-6 late scope addition: K-5101 dry gas seal secondary vent filter skid (CR-5A-007)",
+      "title": "Archive · Mandatory T-6 late scope addition: K-5101 dry gas seal secondary vent filter skid (CR-5A-007)",
       "doc_type": "email",
-      "category": "Post-freeze change control",
+      "category": "Unit 5A archive",
       "authored_by": "AI-assisted document authoring",
       "summary": "Rotating equipment mandatory T-6 late addition for K-5101 duplex dry gas seal secondary vent filter skid inside ENV-510-03 (+290 h, $68,150, zero schedule impact), citing CR-5A-007.",
       "equipment_tags": [
@@ -35,8 +35,9 @@
       "change_request_ids": [
         "CR-5A-007"
       ],
-      "preview_text": "From: S. Rotating <rotating.lead@pearland-refinery.demo>\nTo: M. Turnaround <ta.manager@pearland-refinery.demo>; J. Planner <j.planner@pearland-refinery.demo>\nDate: Tue, 15 Feb 2028 08:42:00 -0600\nSubject: Mandatory T-6 Late Scope Addition: K-5101 Dry Gas Seal Secondary Vent Filter Skid (CR-5A-007)\nMessage-ID: <CR-5A-007-20280215084200@pearland-refinery.demo>\nMIME-Version: 1.0\nContent-Type: text/plain; charset=\"us-ascii\"\nContent-Transfer-Encoding: 7bit\nX-Mailer: Microsoft Outlook 16.0\nX-Pearland-Event: TAR-5A-2028\nX-Scenario-Provenance: SYNTHETIC\n\nM., J.,\n\nThe seal vendor reliability bulletin r",
-      "sha256": "ffc21370c58eaf9330669781184dae91bc6a84ed0c4d0e3a6fceb4c3a3618a77"
+      "preview_text": "This document contains earlier planning assumptions. Use World Model v2 for current operating history and the daily outage margin.",
+      "sha256": "ffc21370c58eaf9330669781184dae91bc6a84ed0c4d0e3a6fceb4c3a3618a77",
+      "archive_only": true
     },
     {
       "id": "DOC-EML-03",
@@ -93,11 +94,11 @@
     {
       "id": "DOC-PDF-01",
       "filename": "memo-wm3-catalyst-eor-r5101-r5102.pdf",
-      "title": "WM-3 Catalyst WABT End-of-Run Technical Memo (R-5101 / R-5102)",
+      "title": "Archive · Catalyst End-of-Run Technical Memo (R-5101 / R-5102)",
       "doc_type": "pdf",
       "category": "Process & critical path",
       "authored_by": "AI-assisted document authoring",
-      "summary": "Process engineering memo documenting WM-3 WABT aging (335 C SOR -> 382.1 C current -> 385 C EOR at 1.80 C/1000 h), REFA.DHT.FI_5101.PV H2 supply, and $1,979,059/day PPC LP LPO.",
+      "summary": "Historical catalyst memo from the Unit 5A archive. Use World Model v2 for dated reactor temperatures and remaining catalyst life.",
       "equipment_tags": [
         "R-5101",
         "R-5102"
@@ -107,17 +108,18 @@
         "WR-5A-0152"
       ],
       "change_request_ids": [],
-      "preview_text": "Unit 5A Catalyst End-of-Run and Critical-Path Reload Basis Pearland Petroleum Corporation (fictional) | SITE-REF-A | Unit 5A Engineering Memorandum Catalyst End-of-Run, WM-3 WABT Aging, and Critical-Path Reload Basis for R-5101 and R-5102 Event TAR-5A-2028 Document date 2027-09-17 From R. Fixed-Equip To M. Turnaround and J. Planner Revision 0, issued for turnaround planning Process basis EQ-07, WM-3, and PPC Pyomo LP 1. Purpose and decision R-5101 and R-5102 are at the catalyst end-of-run condition used for TAR-5A-2028 planning. The frozen scope must retain catalyst unloading, internals inspec",
-      "sha256": "7f424e57a609e9ada05919d63c9ed9ac36f3eea3e0fb1ae4dd6111b534e38ab3"
+      "preview_text": "Historical catalyst memo from the Unit 5A archive. Use World Model v2 for dated reactor temperatures and remaining catalyst life.",
+      "sha256": "7f424e57a609e9ada05919d63c9ed9ac36f3eea3e0fb1ae4dd6111b534e38ab3",
+      "archive_only": true
     },
     {
       "id": "DOC-PDF-02",
       "filename": "report-e5101-exchanger-fouling-ep.pdf",
-      "title": "E-5101A/B/C Feed-Effluent Exchanger Fouling & Heat Balance Report",
+      "title": "Archive · E-5101A/B/C Feed-Effluent Exchanger Fouling & Heat Balance Report",
       "doc_type": "pdf",
-      "category": "Fixed equipment & thermal",
+      "category": "Unit 5A archive",
       "authored_by": "AI-assisted document authoring",
-      "summary": "Thermal fouling report covering E-5101A/B/C (13.3639 MW per shell, 40.0917 MW total), high-temp sulfidation, bundle pull bundling in ENV-510-02, and shared crane pad CL-ACC-01.",
+      "summary": "This document contains earlier planning assumptions. Use World Model v2 for current operating history and the daily outage margin.",
       "equipment_tags": [
         "510-P-0412",
         "E-5101A",
@@ -134,17 +136,18 @@
       "change_request_ids": [
         "CR-5A-001"
       ],
-      "preview_text": "E-5101A/B/C Ebert-Panchal Fouling and Retube Basis Pearland Petroleum Corporation (fictional) | SITE-REF-A | Unit 5A Technical Assessment Feed/Effluent Exchanger Train E-5101A, E-5101B, and E-5101C Ebert-Panchal Fouling and Retube Basis Event TAR-5A-2028 Document date 2027-09-17 Prepared by R. Fixed-Equip Reviewers K. Inspection and J. Planner Area and sheet 510-C, 510-PID-002 Isolation ENV-510-02, HP reaction loop 1. Assessment basis The three feed/effluent shells recover reactor-effluent heat into combined feed. The tube-side temperature rises in sequence from 62 C to 134 C to 206 C to 278 C",
-      "sha256": "f1614e55a7bdde2eb5bda89dc1cb942953cbd25ce714ea6db24a463ed6770a9b"
+      "preview_text": "This document contains earlier planning assumptions. Use World Model v2 for current operating history and the daily outage margin.",
+      "sha256": "f1614e55a7bdde2eb5bda89dc1cb942953cbd25ce714ea6db24a463ed6770a9b",
+      "archive_only": true
     },
     {
       "id": "DOC-PDF-03",
       "filename": "brief-api510-inspection-d5102-a5101-c5102.pdf",
-      "title": "API 510 / API 580-581 RBI Inspection Brief (D-5102, A-5101, C-5102, D-5105)",
+      "title": "Archive · API 510 / API 580-581 RBI Inspection Brief (D-5102, A-5101, C-5102, D-5105)",
       "doc_type": "pdf",
       "category": "Inspection & RBI",
       "authored_by": "AI-assisted document authoring",
-      "summary": "Inspection engineering brief detailing API 571 damage mechanisms (HTHA, NH4HS, Amine SCC), RBI tiers, and NII deferral eligibility on D-5105.",
+      "summary": "Historical inspection brief. Check current operating evidence and seek inspection approval before deferring work.",
       "equipment_tags": [
         "A-5101",
         "C-5102",
@@ -175,8 +178,9 @@
         "WR-5A-0198"
       ],
       "change_request_ids": [],
-      "preview_text": "Unit 5A API 510 and API 580-581 Risk-Based Scope Review Pearland Petroleum Corporation (fictional) | SITE-REF-A | Unit 5A API 510 / API 580-581 Risk-Based Scope Review Fixed-Equipment Inspection Brief for D-5102, A-5101, C-5102, and Connected High-Risk Equipment Event TAR-5A-2028 Review type RBSR, API 510 and API 580-581 Prepared by K. Inspection Technical review R. Fixed-Equip Mechanisms API 571 hydroprocessing damage Document date 2027-09-17 1. Purpose and use This Risk-Based Scope Review (RBSR) links each inspection task to its equipment, damage mechanism, risk tier, and downtime need. It s",
-      "sha256": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52"
+      "preview_text": "Historical inspection brief. Check current operating evidence and seek inspection approval before deferring work.",
+      "sha256": "522284ba08e85ab7272689a4aa99eb0899c402446b45874efcad6a4bf2e93a52",
+      "archive_only": true
     },
     {
       "id": "DOC-PDF-04",
@@ -223,11 +227,11 @@
     {
       "id": "DOC-PDF-05",
       "filename": "minutes-drb-scope-challenge-tar5a.pdf",
-      "title": "DRB Scope Challenge & Cold Eyes Pre-Freeze Minutes (TAR-5A-2028)",
+      "title": "Archive · DRB Scope Challenge & Cold Eyes Pre-Freeze Minutes (TAR-5A-2028)",
       "doc_type": "pdf",
-      "category": "DRB governance",
+      "category": "Unit 5A archive",
       "authored_by": "AI-assisted document authoring",
-      "summary": "Decision Review Board minutes reviewing $27.98M candidate scope vs $22.00M budget target, 9 duplicate pairs, AP-Networks quartile targets, and Cold Eyes 5-gate status.",
+      "summary": "This document contains earlier planning assumptions. Use World Model v2 for current operating history and the daily outage margin.",
       "equipment_tags": [
         "A-5101",
         "C-5101",
@@ -275,8 +279,9 @@
         "CR-5A-007",
         "CR-5A-026"
       ],
-      "preview_text": "TAR-5A-2028 DRB Phase 3 Scope Challenge Minutes Pearland Petroleum Corporation (fictional) | SITE-REF-A | Unit 5A Decision Review Board Minutes TAR-5A-2028 Phase 3 Scope Challenge Pearland Refinery A, Unit 5A Diesel Hydrotreater Meeting date 2027-11-05 Phase 3, scope challenge Chair M. Turnaround Minutes J. Planner Cold Eyes reviewer P. Review-Board Status Open holds, not a freeze approval 1. Attendance and purpose Attendees: M. Turnaround, J. Planner, K. Inspection, R. Fixed-Equip, S. Rotating, D. Operations, L. Projects, and P. Review-Board. The DRB challenged the candidate list against the",
-      "sha256": "177d339f98c35a5c245a245deb1639f148c6222b86f5a57d5a345955b096963d"
+      "preview_text": "This document contains earlier planning assumptions. Use World Model v2 for current operating history and the daily outage margin.",
+      "sha256": "177d339f98c35a5c245a245deb1639f148c6222b86f5a57d5a345955b096963d",
+      "archive_only": true
     },
     {
       "id": "DOC-CSV-01",

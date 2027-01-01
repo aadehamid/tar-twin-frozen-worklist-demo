@@ -444,7 +444,13 @@ class MemoryPlantStore:
             None,
         )
         if eq_node is None:
-            return {"equipment_tag": equipment_tag, "activities": [], "permits": [], "logistics_objects": []}
+            return {
+                "equipment_tag": equipment_tag,
+                "graph_available": True,
+                "activities": [],
+                "permits": [],
+                "logistics_objects": [],
+            }
         eq_key = eq_node["key"]
         area_code = str(eq_node.get("props", {}).get("area", ""))
         area_key = next(
@@ -467,6 +473,7 @@ class MemoryPlantStore:
         logistics.sort(key=lambda lo: lo["object_id"])
         return {
             "equipment_tag": equipment_tag,
+            "graph_available": True,
             "area": area_code,
             "activities": activities,
             "permits": permits,

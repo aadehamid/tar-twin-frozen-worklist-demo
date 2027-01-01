@@ -443,6 +443,7 @@ export interface KnockOnWarning {
 }
 
 export interface SupportingDocumentItem {
+  archive_only?: boolean;
   delivered_at?: string;
   id: string;
   filename: string;
@@ -475,15 +476,15 @@ export interface ScenarioConfig {
   ot_h2_tag: string;
   planned_duration_days: number;
   budget_target_usd: number;
-  ppc_lp_lpo_usd_per_day: number;
   workshop_default_lpo_usd_per_day: number;
+  workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
 }
 
 export interface CriticalPathWarning {
   request_id: string;
   tag: string;
   title: string;
-  lpo_usd_per_day: number;
+  lpo_usd_per_day: number | null;
   message: string;
 }
 
@@ -523,6 +524,7 @@ export interface CutLineItemBreakdown {
 }
 
 export interface CutLineResult {
+  as_of_month: string;
   budget_usd: number;
   budget_mode?: "usd" | "hours";
   hours_target?: number;
@@ -844,6 +846,7 @@ export interface ChangeRequestRecord {
 }
 
 export interface KpisSummary {
+  as_of_month: string;
   exercise_id: string;
   frozen: boolean;
   freeze_id: string | null;
@@ -881,18 +884,21 @@ export interface KpisSummary {
     top_quartile_pct: number;
     quartile_band: string | null;
     comparison_status: "requires_freeze" | "no_comparable_period";
-    ppc_lp_lpo_usd_per_day: number;
+    ppc_lp_lpo_usd_per_day: number | null;
+    ppc_lp_lpo_provenance: "DERIVED" | null;
     workshop_default_lpo_usd_per_day: number;
-    planned_duration_days: number;
-    planned_outage_lpo_usd: number;
+    workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
+    planned_duration_days: number | null;
+    planned_outage_lpo_usd: number | null;
   };
   rbi_and_nii_summary?: {
     rbi_tier_counts: Record<string, number>;
     top_damage_mechanisms: { mechanism: string; count: number }[];
-    nii_candidate_count: number;
-    nii_deferral_hours: number;
-    nii_deferral_cost_usd: number;
+    nii_candidate_count: number | null;
+    nii_deferral_hours: number | null;
+    nii_deferral_cost_usd: number | null;
     nii_candidates: {
+      value_basis: ValueBasis;
       request_id: string;
       tag: string;
       title: string;
@@ -905,7 +911,7 @@ export interface KpisSummary {
     driver_path: string;
     item_count: number;
     total_hours: number;
-    lpo_usd_per_day: number;
+    lpo_usd_per_day: number | null;
     items: {
       request_id: string;
       tag: string;
@@ -967,17 +973,25 @@ export interface ConnectorEnvelope {
   data_mode: "ppc_live" | "ppc_projection_v2";
 }
 
+export type ValueBasis = "WORLD_MODEL" | "DERIVED_FROM_WORLD_MODEL" | "INHERITED_ASSUMPTION";
+export type HistoryStatus = "established" | "partial" | "not_established";
+
 export interface TelemetryPoint {
   month_label: string;
   timestamp_utc: string;
   published_at_utc: string;
-  value: number;
-  monthly_excursion_hours: number;
-  cumulative_excursion_hours: number;
-  iow_status: "normal" | "informational_alert" | "standard_exceedance" | "critical_exceedance";
+  value: number | null;
+  monthly_excursion_hours: number | null;
+  cumulative_excursion_hours: number | null;
+  iow_status: "normal" | "informational_alert" | "standard_exceedance" | "critical_exceedance" | null;
+  not_established_reason: string | null;
 }
 
 export interface TelemetryStream {
+  value_basis: ValueBasis;
+  limits_basis: "INHERITED_ASSUMPTION";
+  not_established_reason: string | null;
+  publication_evidence_complete: boolean;
   stream_id: string;
   equipment_tag: string;
   instrument_tag: string;
@@ -990,8 +1004,8 @@ export interface TelemetryStream {
   limits: { informational: number; standard: number; critical: number };
   physics_source: string;
   latest_value_as_of: number | null;
-  latest_iow_status_as_of: TelemetryPoint["iow_status"] | "no_data_as_of_cutoff";
-  cumulative_excursion_hours_as_of: number;
+  latest_iow_status_as_of: NonNullable<TelemetryPoint["iow_status"]> | "not_established";
+  cumulative_excursion_hours_as_of: number | null;
   nii_eligible_as_of: boolean;
   nii_rationale?: string;
   recommended_scope_action?: string;
@@ -999,6 +1013,7 @@ export interface TelemetryStream {
 }
 
 export interface NiiCandidate {
+  value_basis: ValueBasis;
   equipment_tag: string;
   instrument_tag: string;
   metric_name: string;
@@ -1008,6 +1023,8 @@ export interface NiiCandidate {
 }
 
 export interface TelemetryIowResponse {
+  status: HistoryStatus;
+  bundle_version: string | null;
   unit_id: string;
   site_code: string;
   as_of_month: string;
@@ -1017,13 +1034,13 @@ export interface TelemetryIowResponse {
   safety_boundary_note: string;
   live_source_status: string;
   live_source_error: string | null;
-  envelope: ConnectorEnvelope;
+  envelope: ConnectorEnvelope | null;
   summary: {
     stream_count: number;
-    critical_exceedance_count: number;
-    standard_exceedance_count: number;
-    nii_candidate_count: number;
-    total_excursion_hours_as_of: number;
+    critical_exceedance_count: number | null;
+    standard_exceedance_count: number | null;
+    nii_candidate_count: number | null;
+    total_excursion_hours_as_of: number | null;
   };
   streams: TelemetryStream[];
   nii_candidates: NiiCandidate[];
@@ -1083,7 +1100,8 @@ export interface EngineeringAssessResponse {
     as_of_month: string;
     damage_mechanism: string;
     latest_iow_status: string;
-    cumulative_iow_excursion_hours: number;
+    cumulative_iow_excursion_hours: number | null;
+    value_basis: ValueBasis | null;
     nii_eligible_operating_context: boolean;
     active_temporary_repairs: Record<string, unknown>[];
   };
@@ -1105,6 +1123,12 @@ export interface EngineeringAssessResponse {
 }
 
 export interface ValuePanelData {
+  as_of_month: string;
+  as_of_timestamp_utc: string;
+  status: HistoryStatus;
+  mode: "pinned" | "live" | "not_established";
+  bundle_version: string | null;
+  world_version: string | null;
 
   exercise_id: string;
   unvalidated_assumption: boolean;
@@ -1118,29 +1142,33 @@ export interface ValuePanelData {
   }[];
   total_default_usd: number;
   total_display: string;
-  ppc_lp_economics?: {
-    ppc_lp_lpo_usd_per_day: number;
+  ppc_lp_economics: {
+    ppc_lp_lpo_usd_per_day: number | null;
+    ppc_lp_lpo_provenance: "DERIVED" | null;
     workshop_default_lpo_usd_per_day: number;
-    duration_0_3_day_ppc_usd: number;
+    workshop_default_lpo_provenance: "SCENARIO_ASSUMPTION";
+    duration_0_3_day_ppc_usd: number | null;
     duration_0_3_day_workshop_usd: number;
-    planned_duration_days: number;
-    planned_outage_lpo_usd: number;
-    lp_basis_note: string;
+    planned_duration_days: number | null;
+    planned_outage_lpo_usd: number | null;
+    lp_basis_note: string | null;
   };
-  catalyst_aging?: {
-    model_id?: string;
-    sor_wabt_c?: number;
-    eor_wabt_c?: number;
-    base_aging_c_per_1000h?: number;
-    current_run_hours?: number;
-    current_wabt_c?: number;
-    remaining_run_hours?: number;
+  catalyst_aging: {
+    current_wabt_c: number | null;
+    main_gap_reason: string | null;
+    guard_gap_reason: string | null;
+    guard_wabt_c: number | null;
+    eor_wabt_c: number | null;
+    value_basis: ValueBasis | null;
+    guard_value_basis: ValueBasis | null;
+    elapsed_run_hours: number | null;
+    aging_rate_degc_per_1000h: number | null;
+    remaining_run_hours: number | null;
+    model: string | null;
+    provenance_class: "ESTIMATED" | null;
+    not_established_reason: string | null;
   };
-  hydrogen_ot?: {
-    ot_tag?: string;
-    makeup_h2_t_day?: number;
-    ot_eu_range_t_day?: [number, number];
-  };
+  products: { ulsd: { sulfur_ppmw: number | null; value_basis: ValueBasis | null; not_established_reason: string | null } };
   battery_limits?: Record<string, string>;
   measured_in_demo: {
     hours_bundled: number;
@@ -1168,7 +1196,7 @@ export interface ChangeRequestPrefill {
   shared_setup_hours_saved: null;
   setup_hours_assumption: number | null;
   is_critical_path?: boolean;
-  ppc_lp_lpo_usd_per_day?: number;
+  ppc_lp_lpo_usd_per_day?: number | null;
   one_in_one_out_offsets?: {
     request_id: string;
     tag: string;
@@ -1448,7 +1476,8 @@ export interface DiscoveryRiskResponse {
     string,
     { record_count: number; planned_hours: number; actual_hours: number; planned_cost_usd: number; actual_cost_usd: number }
   >;
-  monte_carlo: {
+  operating_basis: string;
+  monte_carlo: null | {
     seed: number;
     trials: number;
     standards: string[];
@@ -1477,22 +1506,10 @@ export interface DiscoveryRiskResponse {
     signoff_roles: string[];
   }[];
   model_predictions: {
-    provenance: string;
-    model_backend: string;
+    model_backend: "withheld";
     model_note: string;
-    cutoff_status: string;
-    snapshot_as_of_month: string;
-    asset_predictions: {
-      equipment_tag: string;
-      equipment_class: string;
-      damage_mechanism: string;
-      latest_iow_status: string;
-      discovery_probability: number;
-      expected_growth_ratio_if_found: number;
-      expected_discovery_hours: number;
-      expected_discovery_cost_usd: number;
-      rbws_repeat_no_defect_flag: boolean;
-    }[];
+    cutoff_status: "not_established";
+    asset_predictions: [];
   };
   logged_discovery_cases: DiscoveryCaseRecord[];
 }
@@ -1664,9 +1681,9 @@ export interface LifecycleLedgersResponse {
     cycle_year: number;
     status: string;
     planned_hours: number;
-    actual_or_forecast_hours: number;
+    actual_or_forecast_hours: number | null;
     planned_cost_usd: number;
-    actual_or_forecast_cost_usd: number;
+    actual_or_forecast_cost_usd: number | null;
     notes: string;
   }[];
   iso14224_calibration: {
@@ -1689,6 +1706,7 @@ export interface LifecycleLedgersResponse {
     prior_2025_actual_hours: number;
     prior_2025_actual_cost_usd: number;
     telemetry_evidence_status: string;
+    value_basis: ValueBasis | null;
     iow_excursion_hours_as_of: number | null;
     nii_eligible_as_of: boolean;
     rbws_recommendation: string;

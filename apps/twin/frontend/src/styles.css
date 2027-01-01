@@ -2574,3 +2574,39 @@ input.explore-input {
 .gate-pending_field_verification {
   color: var(--accent-ai);
 }
+
+.operating-history {
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.operating-history header,
+.operating-actions,
+.operating-actions label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+.operating-history header { justify-content: space-between; }
+.operating-history .panel-heading { margin-bottom: 0.2rem; }
+.operating-actions label { font-size: var(--text-sm); }
+.operating-history dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 1rem;
+  margin: 1rem 0 0;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border-strong);
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+.operating-history dd { margin: 0; }
+.operating-history dd:first-of-type {
+  font-weight: 600;
+  font-size: var(--text-heading);
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+  margin: 0.15rem 0 0.25rem;
+}
+.operating-history dd:last-child { color: var(--ink-muted); }
+.operating-history p { margin: 0.9rem 0 0; }

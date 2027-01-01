@@ -1,14 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { basisLabel, dailyMargin, money, operatingMonths as MONTHS, reading } from "../operatingHistory";
 import { twinApi } from "../api";
-import type {
-  CutLineOptimizeResponse,
-  HandbackListResponse,
-  HandbackRecord,
-  LifecycleLedgersResponse,
-  ScheduleSimopsResponse,
-  ShadowScopeResponse,
-} from "../types";
-import { activeAt, shiftWindow } from "../decisionData";
+import type { HandbackRecord } from "../types";
+import { activeAt, shiftWindow, useDraft, useEditableRead } from "../decisionData";
 import { PlotlyChart } from "./PlotlyChart";
 
 interface ExecutionLedgersViewProps {
@@ -21,204 +15,116 @@ interface ExecutionLedgersViewProps {
   theme: "light" | "dark";
 }
 
-const MONTHS = [
-  "T-12", "T-11", "T-10", "T-9", "T-8", "T-7", "T-6", "T-5", "T-4", "T-3", "T-2", "T-1", "T-0",
-];
-
 function fmtUsd(val: number): string {
   return `$${Math.round(val).toLocaleString("en-US")}`;
 }
 
 export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, exerciseId, token, theme }: ExecutionLedgersViewProps) {
   const [budgetCapUsd, setBudgetCapUsd] = useState<number>(3_500_000);
-  const [schedState, setSchedState] = useState<{ key: string; data: ScheduleSimopsResponse } | null>(null);
-  const [optState, setOptState] = useState<{ key: string; data: CutLineOptimizeResponse } | null>(null);
-  const [shadowState, setShadowState] = useState<{ key: string; data: ShadowScopeResponse } | null>(null);
-  const [handbackState, setHandbackState] = useState<{ key: string; data: HandbackListResponse } | null>(null);
-  const [ledgerState, setLedgerState] = useState<{ key: string; data: LifecycleLedgersResponse } | null>(null);
-
-  const [loading, setLoading] = useState<boolean>(true);
-  const [savingHandback, setSavingHandback] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const [selectedEnvId, setSelectedEnvId] = useState<string>("ENV-510-02");
-  const [mcRef, setMcRef] = useState<string>("MC-510-02-01");
-  const [punchlistRef, setPunchlistRef] = useState<string>("PL-A-510-02-ZERO");
-  const [blindLogRef, setBlindLogRef] = useState<string>("BL-510-02-CLEAR");
-  const [mocClosureRef, setMocClosureRef] = useState<string>("MOC-510-02-CLOSED");
-  const [authorityNote, setAuthorityNote] = useState<string>("");
 
-  const reqKey = `${exerciseId}:${asOfMonth}`;
-  const reqKeyRef = useRef<string>(reqKey);
-  const genRef = useRef<number>(0);
-  const mutationIdRef = useRef<number>(0);
-
-  useEffect(() => {
-    reqKeyRef.current = reqKey;
-    genRef.current += 1;
-  }, [reqKey]);
-
-  const loadAll = useCallback(async () => {
-    const targetKey = `${exerciseId}:${asOfMonth}`;
-    const gen = ++genRef.current;
-    const isHistorical = asOfMonth !== "T-0";
-    setLoading(true);
-    setError(null);
-    try {
-      const [sc, op, sh, lg, hb] = await Promise.all([
-        twinApi.scheduleSimops(asOfMonth, exerciseId, token),
-        twinApi.optimizeScheduleCutline(
-          { max_direct_budget_usd: budgetCapUsd, max_duration_days: 28, as_of_month: asOfMonth },
-          exerciseId,
-          token,
-        ),
-        twinApi.shadowScope(asOfMonth, exerciseId, token),
-        twinApi.lifecycleLedgers(asOfMonth, exerciseId, token),
-        isHistorical ? Promise.resolve(null) : twinApi.handbackList(exerciseId, token),
-      ]);
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      setSchedState({ key: targetKey, data: sc });
-      setOptState({ key: targetKey, data: op });
-      setShadowState({ key: targetKey, data: sh });
-      setLedgerState({ key: targetKey, data: lg });
-      setHandbackState(hb ? { key: targetKey, data: hb } : null);
-      setLoading(false);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      setLoading(false);
-      setError(err instanceof Error ? err.message : "Failed to load Wave C execution and lifecycle ledgers");
-    }
-  }, [asOfMonth, budgetCapUsd, exerciseId, token]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  const syncedSched = schedState && schedState.key === reqKey ? schedState.data : null;
-  const syncedOpt = optState && optState.key === reqKey ? optState.data : null;
-  const syncedShadow = shadowState && shadowState.key === reqKey ? shadowState.data : null;
-  const syncedHandback = handbackState && handbackState.key === reqKey ? handbackState.data : null;
-  const syncedLedger = ledgerState && ledgerState.key === reqKey ? ledgerState.data : null;
+  const reqKey = JSON.stringify([exerciseId, asOfMonth, budgetCapUsd]);
   const isHistoricalReadOnly = asOfMonth !== "T-0";
+  const plan = useEditableRead(reqKey, async (signal) => {
+    const [schedule, options, shadow, ledger, handback] = await Promise.all([
+      twinApi.scheduleSimops(asOfMonth, exerciseId, token, signal),
+      twinApi.optimizeScheduleCutline(
+        { max_direct_budget_usd: budgetCapUsd, max_duration_days: 28, as_of_month: asOfMonth },
+        exerciseId, token, signal,
+      ),
+      twinApi.shadowScope(asOfMonth, exerciseId, token, signal),
+      twinApi.lifecycleLedgers(asOfMonth, exerciseId, token, signal),
+      isHistoricalReadOnly ? null : twinApi.handbackList(exerciseId, token, signal),
+    ]);
+    return { schedule, options, shadow, ledger, handback };
+  });
+  const { schedule: syncedSched, options: syncedOpt, shadow: syncedShadow, ledger: syncedLedger,
+          handback: syncedHandback } = plan.data ?? {};
+  useEffect(() => {
+    setSaveError(null);
+    setActionMsg(null);
+  }, [reqKey]);
 
   const selectedHandback: HandbackRecord | null = useMemo(() => {
     if (!syncedHandback) return null;
     return syncedHandback.records.find((r) => r.envelope_id === selectedEnvId) || syncedHandback.records[0] || null;
   }, [syncedHandback, selectedEnvId]);
 
-  function applyUpdatedHandback(targetKey: string, updated: HandbackRecord) {
-    setHandbackState((prev) => {
-      if (!prev || prev.key !== targetKey) return prev;
-      return {
-        ...prev,
-        data: {
-          ...prev.data,
-          records: prev.data.records.map((r) => (r.envelope_id === updated.envelope_id ? updated : r)),
-        },
-      };
-    });
+  const evidenceKey = JSON.stringify([
+    exerciseId, asOfMonth, syncedHandback?.exercise_epoch, selectedHandback?.envelope_id, selectedHandback?.revision,
+  ]);
+  const [draft, editEvidence, savedEvidence] = useDraft(evidenceKey, {
+    mcRef: "", punchlistRef: "", blindLogRef: "", mocClosureRef: "", authorityNote: "",
+  });
+  const { mcRef, punchlistRef, blindLogRef, mocClosureRef, authorityNote } = draft;
+  const complete = [mcRef, punchlistRef, blindLogRef, mocClosureRef].every((ref) => ref.trim().length >= 3);
+
+  function saveHandback(send: () => Promise<HandbackRecord>) {
+    setSaveError(null);
+    setActionMsg(null);
+    return plan.save(send, (updated) => {
+      savedEvidence();
+      plan.update((previous) => {
+        const list = previous.handback;
+        if (!list) return previous;
+        const records = list.records.map((r) => r.envelope_id === updated.envelope_id ? updated : r);
+        return { ...previous, handback: { ...list, records } };
+      });
+      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
+    }, setSaveError);
   }
 
-  async function handleSubmitEvidence(rec: HandbackRecord) {
-    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
-    const targetKey = reqKey;
-    const gen = ++genRef.current;
-    const mutId = ++mutationIdRef.current;
-    setSavingHandback(true);
-    setError(null);
-    setActionMsg(null);
-    try {
-      const updated = await twinApi.updateHandbackEvidence(
-        rec.envelope_id,
-        {
-          expected_revision: rec.revision,
-          expected_epoch: syncedHandback.exercise_epoch,
-          mechanical_completion_verified: true,
-          mechanical_completion_ref: mcRef.trim(),
-          punchlist_category_a_closed: true,
-          punchlist_ref: punchlistRef.trim(),
-          blinds_removed_verified: true,
-          blind_log_ref: blindLogRef.trim(),
-          moc_closures_verified: true,
-          moc_closure_ref: mocClosureRef.trim(),
-          notes: authorityNote.trim(),
-        },
-        exerciseId,
-        token,
-      );
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      applyUpdatedHandback(targetKey, updated);
-      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey) return;
-      setError(err instanceof Error ? err.message : "Failed to submit PSSR evidence");
-      void loadAll();
-    } finally {
-      if (mutationIdRef.current === mutId) setSavingHandback(false);
-    }
+  function handleSubmitEvidence(rec: HandbackRecord) {
+    if (!syncedHandback || isHistoricalReadOnly || !complete) return;
+    return saveHandback(() => twinApi.updateHandbackEvidence(
+      rec.envelope_id,
+      {
+        expected_revision: rec.revision,
+        expected_epoch: syncedHandback.exercise_epoch,
+        mechanical_completion_verified: true,
+        mechanical_completion_ref: mcRef.trim(),
+        punchlist_category_a_closed: true,
+        punchlist_ref: punchlistRef.trim(),
+        blinds_removed_verified: true,
+        blind_log_ref: blindLogRef.trim(),
+        moc_closures_verified: true,
+        moc_closure_ref: mocClosureRef.trim(),
+        notes: authorityNote.trim(),
+      },
+      exerciseId,
+      token,
+    ));
   }
 
-  async function handleAcceptHandback(rec: HandbackRecord) {
-    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
-    const targetKey = reqKey;
-    const gen = ++genRef.current;
-    const mutId = ++mutationIdRef.current;
-    setSavingHandback(true);
-    setError(null);
-    setActionMsg(null);
-    try {
-      const updated = await twinApi.acceptHandback(
-        rec.envelope_id,
-        {
-          expected_revision: rec.revision,
-          expected_epoch: syncedHandback.exercise_epoch,
-          acceptance_note: authorityNote.trim() || "Operations field walkdown complete.",
-        },
-        exerciseId,
-        token,
-      );
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      applyUpdatedHandback(targetKey, updated);
-      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey) return;
-      setError(err instanceof Error ? err.message : "Failed to record Operations Authority acceptance");
-      void loadAll();
-    } finally {
-      if (mutationIdRef.current === mutId) setSavingHandback(false);
-    }
+  function handleAcceptHandback(rec: HandbackRecord) {
+    if (!syncedHandback || isHistoricalReadOnly) return;
+    return saveHandback(() => twinApi.acceptHandback(
+      rec.envelope_id,
+      {
+        expected_revision: rec.revision,
+        expected_epoch: syncedHandback.exercise_epoch,
+        acceptance_note: authorityNote.trim(),
+      },
+      exerciseId,
+      token,
+    ));
   }
 
-  async function handleRevokeHandback(rec: HandbackRecord) {
-    if (!syncedHandback || isHistoricalReadOnly || savingHandback) return;
-    const targetKey = reqKey;
-    const gen = ++genRef.current;
-    const mutId = ++mutationIdRef.current;
-    setSavingHandback(true);
-    setError(null);
-    setActionMsg(null);
-    try {
-      const updated = await twinApi.revokeHandback(
-        rec.envelope_id,
-        {
-          expected_revision: rec.revision,
-          expected_epoch: syncedHandback.exercise_epoch,
-          revocation_reason: authorityNote.trim() || "Re-opened for additional PSSR field verification.",
-        },
-        exerciseId,
-        token,
-      );
-      if (reqKeyRef.current !== targetKey || genRef.current !== gen) return;
-      applyUpdatedHandback(targetKey, updated);
-      setActionMsg(`${updated.envelope_id} (rev ${updated.revision}): ${updated.pssr_label}`);
-    } catch (err: unknown) {
-      if (reqKeyRef.current !== targetKey) return;
-      setError(err instanceof Error ? err.message : "Failed to revoke Operations handback acceptance");
-      void loadAll();
-    } finally {
-      if (mutationIdRef.current === mutId) setSavingHandback(false);
-    }
+  function handleRevokeHandback(rec: HandbackRecord) {
+    if (!syncedHandback || isHistoricalReadOnly || authorityNote.trim().length < 5) return;
+    return saveHandback(() => twinApi.revokeHandback(
+      rec.envelope_id,
+      {
+        expected_revision: rec.revision,
+        expected_epoch: syncedHandback.exercise_epoch,
+        revocation_reason: authorityNote.trim(),
+      },
+      exerciseId,
+      token,
+    ));
   }
 
   const palette = useMemo(
@@ -345,13 +251,12 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
           Historical replay ({asOfMonth}) is read-only to preserve INFO-001 cutoff invariance. Switch to T-0 to update PSSR handback evidence.
         </div>
       )}
-      {error && (
-        <div className="notice err" role="alert">
-          {error}
-        </div>
-      )}
+      {saveError && <div className="notice err" role="alert">{saveError}</div>}
+      {plan.error && <div className="notice err" role="alert">
+        {plan.error} <button className="btn-subtle" onClick={plan.retry}>Try again</button>
+      </div>}
       {actionMsg && <div className="wave-a-advisory-box">{actionMsg}</div>}
-      {loading && !syncedSched && <div className="wave-a-panel">Loading Unit 5A schedule, SIMOPS, and lifecycle ledgers...</div>}
+      {plan.loading && <div className="wave-a-panel">Loading Unit 5A schedule, SIMOPS, and lifecycle ledgers...</div>}
 
       {syncedSched && syncedOpt && syncedShadow && syncedLedger && (
         <>
@@ -377,8 +282,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">PPC LP daily outage margin</span>
-              <strong className="wave-a-metric-val tabular-nums">{syncedOpt.lp_daily_outage_margin_usd == null
-                ? "Unavailable" : `${fmtUsd(syncedOpt.lp_daily_outage_margin_usd)}/day`}</strong>
+              <strong className="wave-a-metric-val tabular-nums">{dailyMargin(syncedOpt.lp_daily_outage_margin_usd)}</strong>
             </div>
             <div className="wave-a-metric">
               <span className="wave-a-metric-label">Shadow-scope WOs</span>
@@ -422,7 +326,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                     {syncedOpt.schedule_available && syncedOpt.labor_rate_usd_per_hour != null ? <>
                       The schedule estimate uses an unvalidated {fmtUsd(syncedOpt.labor_rate_usd_per_hour)}/h across crafts.
                       Selected work costs {fmtUsd(syncedOpt.selected_total_direct_cost_usd)}.
-                      {syncedOpt.projected_lpo_usd != null && <> Modeled production exposure is {fmtUsd(syncedOpt.projected_lpo_usd)}.</>}
+                      {syncedOpt.projected_lpo_usd != null && <> Modeled production exposure is {money(syncedOpt.projected_lpo_usd)}.</>}
                     </> : syncedOpt.constraint_violations.join(" ")}
                   </p>
                 </>
@@ -572,12 +476,13 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                         {selectedHandback.envelope_id} (rev {selectedHandback.revision}): {selectedHandback.envelope_name}
                       </h4>
                       <p>{selectedHandback.pssr_label}</p>
+                      <p className="wave-a-footnote">To verify, enter all four references for this envelope. Use at least three characters per reference.</p>
                       <div className="wave-b-btn-row" style={{ marginTop: "0.5rem" }}>
                         <button
                           type="button"
                           className="btn-subtle"
                           disabled={
-                            savingHandback || selectedHandback.pssr_status === "operations_handback_accepted"
+                            plan.saving || !complete || selectedHandback.pssr_status === "operations_handback_accepted"
                           }
                           onClick={() => handleSubmitEvidence(selectedHandback)}
                         >
@@ -587,7 +492,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                           type="button"
                           className="btn-subtle"
                           disabled={
-                            savingHandback || selectedHandback.pssr_status !== "pssr_evidence_assembled"
+                            plan.saving || selectedHandback.pssr_status !== "pssr_evidence_assembled"
                           }
                           onClick={() => handleAcceptHandback(selectedHandback)}
                         >
@@ -597,7 +502,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                           <button
                             type="button"
                             className="btn-subtle"
-                            disabled={savingHandback}
+                            disabled={plan.saving || authorityNote.trim().length < 5}
                             onClick={() => handleRevokeHandback(selectedHandback)}
                           >
                             Revoke acceptance
@@ -610,10 +515,11 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                           <input
                             type="text"
                             className="wave-b-input"
+                            maxLength={120}
                             aria-label="Mechanical completion reference"
-                            disabled={savingHandback}
+                            disabled={plan.saving}
                             value={mcRef}
-                            onChange={(e) => setMcRef(e.target.value)}
+                            onChange={(e) => editEvidence({ mcRef: e.target.value })}
                           />
                         </label>
                         <label className="wave-a-field">
@@ -621,10 +527,11 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                           <input
                             type="text"
                             className="wave-b-input"
+                            maxLength={120}
                             aria-label="Punchlist reference"
-                            disabled={savingHandback}
+                            disabled={plan.saving}
                             value={punchlistRef}
-                            onChange={(e) => setPunchlistRef(e.target.value)}
+                            onChange={(e) => editEvidence({ punchlistRef: e.target.value })}
                           />
                         </label>
                         <label className="wave-a-field">
@@ -632,10 +539,11 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                           <input
                             type="text"
                             className="wave-b-input"
+                            maxLength={120}
                             aria-label="Blind log reference"
-                            disabled={savingHandback}
+                            disabled={plan.saving}
                             value={blindLogRef}
-                            onChange={(e) => setBlindLogRef(e.target.value)}
+                            onChange={(e) => editEvidence({ blindLogRef: e.target.value })}
                           />
                         </label>
                         <label className="wave-a-field">
@@ -643,10 +551,11 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                           <input
                             type="text"
                             className="wave-b-input"
+                            maxLength={120}
                             aria-label="MOC closure reference"
-                            disabled={savingHandback}
+                            disabled={plan.saving}
                             value={mocClosureRef}
-                            onChange={(e) => setMocClosureRef(e.target.value)}
+                            onChange={(e) => editEvidence({ mocClosureRef: e.target.value })}
                           />
                         </label>
                       </div>
@@ -656,10 +565,11 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                           type="text"
                           className="wave-b-input"
                           aria-label="Handback audit note"
-                          disabled={savingHandback}
+                          disabled={plan.saving}
                           value={authorityNote}
-                          placeholder="Optional walkdown or revocation rationale"
-                          onChange={(e) => setAuthorityNote(e.target.value)}
+                          maxLength={500}
+                          placeholder="Optional for evidence or acceptance. To revoke, give a reason of at least 5 characters."
+                          onChange={(e) => editEvidence({ authorityNote: e.target.value })}
                         />
                       </label>
                     </div>
@@ -672,7 +582,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
               <h3>Value evidence and inspection history</h3>
               <p className="wave-a-footnote">{syncedLedger.epm_governance_note}</p>
               {syncedLedger.margin_usd_per_day != null && (
-                <p>Modeled exposure is {fmtUsd(syncedLedger.margin_usd_per_day)} per outage day. The finish date impact is unknown.</p>
+                <p>Modeled exposure is {dailyMargin(syncedLedger.margin_usd_per_day)}. The finish date impact is unknown.</p>
               )}
               <div className="wave-a-table-wrap">
                 <table className="wave-a-table">
@@ -708,7 +618,7 @@ export function ExecutionLedgersView({ shift, onBack, asOfMonth, setAsOfMonth, e
                   <li key={item.equipment_tag}>
                     <strong>{item.equipment_tag}</strong> ({item.equipment_class}, 2025 actual {item.prior_2025_actual_hours} h /{" "}
                     {fmtUsd(item.prior_2025_actual_cost_usd)}, IOW excursions:{" "}
-                    {item.iow_excursion_hours_as_of !== null ? `${item.iow_excursion_hours_as_of} h` : "missing"}, NII eligible:{" "}
+                    {reading(item.iow_excursion_hours_as_of, "h")} {basisLabel(item.value_basis)}, Candidate for NII review:{" "}
                     {item.nii_eligible_as_of ? "Yes" : "No"}): {item.rbws_recommendation}
                   </li>
                 ))}

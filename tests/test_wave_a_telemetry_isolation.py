@@ -13,14 +13,13 @@ TWIN_BACKEND = REPO_ROOT / "apps" / "twin" / "backend"
 if str(TWIN_BACKEND) not in sys.path:
     sys.path.insert(0, str(TWIN_BACKEND))
 
-from twin.observable import EvidenceUnavailable
-from twin.app import create_app as create_twin_app  # noqa: E402
+from world_bundle_example import OT, example_world, planning_app, planning_files  # noqa: E402
 from twin.isolation_engineering import verify_positive_isolation  # noqa: E402
 from twin.telemetry_iow import OtHistorianClient  # noqa: E402
 
 
 def _make_client() -> TestClient:
-    app = create_twin_app(
+    app = planning_app(
         scenario_dir=REPO_ROOT / "data" / "scenario",
         shapes_path=REPO_ROOT / "specs" / "shapes.ttl",
     )
@@ -62,27 +61,22 @@ def test_slice_a1_telemetry_iow_t0_and_strict_cutoff_invariance():
     assert client.get("/api/v1/telemetry/iow", params={"as_of_month": "T-99"}).status_code == 422
 
 
-def test_slice_a1_unreachable_live_url_never_labels_snapshot_as_live_and_delayed_publication_filtered():
-    # 1) Missing credentials cannot expose the offline projection.
-    cli = OtHistorianClient(
-        data_dir=REPO_ROOT / "data",
-        live_ppc_url="http://127.0.0.1:1",
-        http_timeout=0.2,
-    )
-    with pytest.raises(EvidenceUnavailable):
-        cli.get_iow_drift(as_of_month="T-0", equipment_tag="R-5102")
-    cli = OtHistorianClient(data_dir=REPO_ROOT / "data")
+def test_legacy_observable_url_cannot_supply_an_operating_history():
+    cli = OtHistorianClient(data_dir=REPO_ROOT / "data", live_ppc_url="http://127.0.0.1:1")
+    report = cli.get_iow_drift(as_of_month="T-0")
+    assert report["status"] == "not_established"
+    assert report["streams"] == [] and report["envelope"] is None
 
-    # 2) Delayed publication: a T-12 point published at T-0 must NOT appear in a T-12 replay
-    mutated_ot = copy.deepcopy(cli._v2_loader.ot)
-    for s in mutated_ot["asset_streams"]:
-        if s["equipment_tag"] == "D-5104":
-            s["points"][0]["published_at_utc"] = "2028-04-01T00:00:00Z"
-    cli._v2_loader.ot = mutated_ot
+
+def test_delayed_publication_cannot_support_early_inspection():
+    files = planning_files()
+    drum = next(s for s in files[OT]["asset_streams"] if s["equipment_tag"] == "D-5104")
+    drum["points"][0]["published_at_utc"] = "2028-04-01T00:00:00Z"
+    cli = OtHistorianClient(data_dir=REPO_ROOT / "data", world=example_world(files), world_mode="pinned")
     delayed = cli.get_iow_drift(as_of_month="T-12", equipment_tag="D-5104")
     d5104 = delayed["streams"][0]
     assert d5104["points"] == []
-    assert d5104["latest_iow_status_as_of"] == "no_data_as_of_cutoff"
+    assert d5104["latest_iow_status_as_of"] == "not_established"
     assert d5104["latest_value_as_of"] is None
     assert d5104["nii_eligible_as_of"] is False
 
@@ -219,161 +213,30 @@ def test_slice_a2_engineering_basis_omitted_inputs_temp_repair_and_osha_moc_scre
     )
 
 
-def test_slice_a1_authenticated_ppc_contract_and_strict_utc_timestamp_filtering(monkeypatch):
-    """Verify authenticated PPC observable contract, auth-failure fallback, and UTC offset/missing-ts rejection."""
-    import httpx
+@pytest.mark.parametrize("stamp", [None, "", "2028-04-01T00:00:00", "bad", "2028-04-01T00:00:00.0000001Z"])
+def test_invalid_publication_time_stops_a_bundle_before_inspection(stamp):
+    from twin.world_bundle_consumer import BundleRefused
 
-    cli = OtHistorianClient(data_dir=REPO_ROOT / "data")
-    sample_records = copy.deepcopy(cli._v2_loader.ot["asset_streams"])
+    files = planning_files()
+    files[OT]["asset_streams"][0]["points"][-1]["published_at_utc"] = stamp
+    with pytest.raises(BundleRefused, match="stream publication key"):
+        example_world(files)
 
-    # 1) Direct authenticated observable_reader adapter matching PPC Unit5AObservableReader.query(...)
-    class _FakeObservableReader:
-        def __init__(self, *, allow: bool):
-            self.allow = allow
-            self.calls: list[dict] = []
 
-        def query(self, **kwargs):
-            self.calls.append(kwargs)
-            if not self.allow or kwargs.get("session_token") != "principal-tar-planner:valid-sig":
-                raise PermissionError("Invalid PPC principal session token")
-            assert kwargs["schema"] == "historian"
-            assert kwargs["unit_id"] == "5A"
-            assert kwargs["dataset"] == "ot"
-            assert kwargs["requested_role"] == "Planner"
-            return copy.deepcopy(sample_records)
+def test_an_offset_is_valid_on_an_observation_but_invalid_on_a_publication():
+    from twin.world_bundle_consumer import BundleRefused
 
-    reader_ok = _FakeObservableReader(allow=True)
-    live_cli = OtHistorianClient(
-        data_dir=REPO_ROOT / "data",
-        ppc_session_token="principal-tar-planner:valid-sig",
-        ppc_role="Planner",
-        observable_reader=reader_ok,
-    )
-    ok_res = live_cli.get_iow_drift(as_of_month="T-0", equipment_tag="R-5102")
-    assert ok_res["envelope"]["data_mode"] == "ppc_live"
-    assert ok_res["live_source_status"] == "connected"
-    assert ok_res["live_source_error"] is None
-    assert len(reader_ok.calls) == 1
-
-    # Unauthorized session token falls back cleanly
-    reader_denied = _FakeObservableReader(allow=False)
-    denied_cli = OtHistorianClient(
-        data_dir=REPO_ROOT / "data",
-        ppc_session_token="principal-tar-planner:forged",
-        ppc_role="Planner",
-        observable_reader=reader_denied,
-    )
-    with pytest.raises(EvidenceUnavailable):
-        denied_cli.get_iow_drift(as_of_month="T-0", equipment_tag="R-5102")
-
-    # 2) HTTP scoped observable endpoint with Bearer token + schema/unit/dataset validation
-    captured_req: dict = {}
-
-    class _MockResp:
-        def __init__(self, status_code: int, payload):
-            self.status_code = status_code
-            self._payload = payload
-
-        def raise_for_status(self):
-            if self.status_code >= 400:
-                raise httpx.HTTPStatusError("err", request=None, response=None)  # type: ignore[arg-type]
-
-        def json(self):
-            return self._payload
-
-    def _fake_get(url, *, headers=None, params=None, timeout=None):
-        captured_req["url"] = url
-        captured_req["headers"] = headers
-        captured_req["params"] = params
-        if headers.get("Authorization") != "Bearer principal-tar-planner:valid-sig":
-            return _MockResp(403, {"detail": "unauthorized"})
-        return _MockResp(
-            200,
-            {
-                "schema": "historian",
-                "unit_id": "5A",
-                "dataset": "ot",
-                "records": copy.deepcopy(sample_records),
-            },
-        )
-
-    monkeypatch.setattr(httpx, "get", _fake_get)
-    http_cli = OtHistorianClient(
-        data_dir=REPO_ROOT / "data",
-        live_ppc_url="http://ppc.local:8090",
-        ppc_session_token="principal-tar-planner:valid-sig",
-        ppc_role="Planner",
-    )
-    http_res = http_cli.get_iow_drift(as_of_month="T-0", equipment_tag="D-5104")
-    assert http_res["envelope"]["data_mode"] == "ppc_live"
-    assert http_res["live_source_status"] == "connected"
-    assert captured_req["headers"]["Authorization"] == "Bearer principal-tar-planner:valid-sig"
-    assert captured_req["params"]["schema"] == "historian"
-    assert captured_req["params"]["unit_id"] == "5A"
-    assert captured_req["params"]["dataset"] == "ot"
-
-    # Reject missing tokens without hitting HTTP.
-    no_tok_cli = OtHistorianClient(data_dir=REPO_ROOT / "data", live_ppc_url="http://ppc.local:8090")
-    with pytest.raises(EvidenceUnavailable):
-        no_tok_cli.get_iow_drift(as_of_month="T-0", equipment_tag="D-5104")
-
-    # 3) Missing published_at_utc AND non-UTC offset after cutoff (2027-04-01T00:00:00-01:00 = 01:00Z > 00:00Z)
-    #    must both be rejected at T-12, and missing publication evidence must suppress NII screening.
-    bad_records = copy.deepcopy(sample_records)
-    for s in bad_records:
-        if s["equipment_tag"] == "D-5104":
-            # Point 0 has NO published_at_utc; Point 1 has -01:00 offset (1h AFTER T-12 00:00Z)
-            s["points"] = [
-                {
-                    "month_label": "T-12",
-                    "timestamp_utc": "2027-04-01T00:00:00Z",
-                    "value": 120.0,
-                    "iow_status": "normal",
-                    "monthly_excursion_hours": 0,
-                    "cumulative_excursion_hours": 0,
-                },
-                {
-                    "month_label": "T-12",
-                    "timestamp_utc": "2027-04-01T00:00:00Z",
-                    "published_at_utc": "2027-04-01T00:00:00-01:00",
-                    "value": 120.0,
-                    "iow_status": "normal",
-                    "monthly_excursion_hours": 0,
-                    "cumulative_excursion_hours": 0,
-                },
-            ]
-        elif s["equipment_tag"] == "D-5105":
-            # Only a -01:00 offset published_at_utc (1h after T-12 cutoff)
-            s["points"] = [
-                {
-                    "month_label": "T-12",
-                    "timestamp_utc": "2027-04-01T00:00:00Z",
-                    "published_at_utc": "2027-04-01T00:00:00-01:00",
-                    "value": 100.0,
-                    "iow_status": "normal",
-                    "monthly_excursion_hours": 0,
-                    "cumulative_excursion_hours": 0,
-                }
-            ]
-
-    class _BadTsReader:
-        def query(self, **kwargs):
-            return copy.deepcopy(bad_records)
-
-    ts_cli = OtHistorianClient(
-        data_dir=REPO_ROOT / "data",
-        ppc_session_token="principal-tar-planner:valid-sig",
-        observable_reader=_BadTsReader(),
-    )
-    ts_res = ts_cli.get_iow_drift(as_of_month="T-12")
-    by_eq = {s["equipment_tag"]: s for s in ts_res["streams"]}
-    assert by_eq["D-5104"]["points"] == []
-    assert by_eq["D-5104"]["publication_evidence_complete"] is False
-    assert by_eq["D-5104"]["rejected_invalid_timestamp_points"] == 1
-    assert by_eq["D-5104"]["latest_iow_status_as_of"] == "incomplete_publication_evidence"
-    assert by_eq["D-5104"]["nii_eligible_as_of"] is False
-    assert by_eq["D-5105"]["points"] == []
-    assert by_eq["D-5105"]["nii_eligible_as_of"] is False
+    files = planning_files()
+    point = files[OT]["asset_streams"][0]["points"][-1]
+    point["timestamp_utc"] = "2028-03-31T19:00:00-05:00"
+    cli = OtHistorianClient(data_dir=REPO_ROOT / "data", world=example_world(files), world_mode="pinned")
+    assert cli.process_basis()["catalyst_aging"]["current_wabt_c"] == 313.25
+    point["published_at_utc"] = point["timestamp_utc"]
+    with pytest.raises(BundleRefused, match="stream publication key"):
+        example_world(files)
+    point["published_at_utc"] = "2028-03-31T23:59:59Z"
+    cli = OtHistorianClient(data_dir=REPO_ROOT / "data", world=example_world(files), world_mode="pinned")
+    assert cli.process_basis()["catalyst_aging"]["current_wabt_c"] is None
 
 
 def test_slice_a2_neo4j_plant_store_relief_protections_and_unavailable_vs_zero_match():

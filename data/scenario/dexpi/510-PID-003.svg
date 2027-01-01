@@ -16,7 +16,7 @@
   </defs>
   <rect width="1200" height="720" fill="#ffffff"/><rect class="border" x="10" y="10" width="1180" height="700"/>
   <text x="28" y="30" font-size="15" font-weight="700">EFFLUENT COOLING, HP / LP SEPARATION AND WASH WATER</text>
-  <text x="28" y="45" class="small">Reactor effluent is cooled from 169.0 °C at the air cooler to 110.0 °C at the trim cooler and 50.0 °C at the cold HP separator.</text>
+  <text x="28" y="45" class="small">Design basis · Reactor effluent cools from 169.0 °C at the air cooler to 110.0 °C at the trim cooler and 50.0 °C at the cold HP separator.</text>
 
   <g id="OPC_24"><polygon class="process" points="30,162 56,162 56,156 68,170 56,184 56,178 30,178 30,162" fill="#ffffff"/><text x="28" y="148" font-size="10" font-weight="700">OPC-24</text><text x="28" y="157" class="small">REACTOR EFFLUENT FROM E-5101A</text></g>
   <path class="process" d="M68 170 H110 V150 H160" marker-end="url(#flow)"/><path class="process" d="M110 170 V190 H160" marker-end="url(#flow)"/><text x="72" y="211" class="lineLabel">10&quot;-P-3001-15A1</text>

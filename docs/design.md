@@ -1,6 +1,8 @@
 # Design: frozen work list demo
 
-Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status, later decisions D16 to D25 in [decisions.md](decisions.md), and the post-workshop evolution brief in [beyond-workshop-value.md](beyond-workshop-value.md)).
+Phase 0 design baseline (implemented in this repository; see [README.md](../README.md) for current build status, later decisions D16 to D26 in [decisions.md](decisions.md), and the post-workshop evolution brief in [beyond-workshop-value.md](beyond-workshop-value.md)).
+
+[D26](decisions.md) governs operating history in the local application. The [World Model v2 bundle](../data/upstream/world-bundle/README.md) supplies the dated readings and estimates. The drawings describe design conditions. The earlier workshop application stays at `v1.0-workshop-baseline`.
 
 ## 1. Purpose
 

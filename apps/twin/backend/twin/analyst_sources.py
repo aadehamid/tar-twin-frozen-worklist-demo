@@ -50,7 +50,7 @@ def _rows(title, source, rows, display, note, numeric="", multiple=""):
 
 
 def _signal_limits(stream):
-    """Use the released thresholds with the instrument's own unit."""
+    """Use the inherited thresholds with the instrument's own unit."""
     limits = stream.get("limits") or {}
     keys = ("informational", "standard", "critical")
     if any(limits.get(key) is None for key in keys):
@@ -165,10 +165,13 @@ class Evidence:
     def risk(self):
         if not self.erp["historical_actuals_2025"] or not self.ot["streams"]:
             raise EvidenceUnavailable("Discovery requires both issued history and operating evidence.")
-        return self.state.discovery_engine.get_discovery_risk(
+        risk = self.state.discovery_engine.get_discovery_risk(
             exercise_id=self.q.exercise_id, exercise_epoch=self.snapshot["epoch"], as_of_month=self.month,
             erp_doc=self.erp, iow_report=self.ot,
         )
+        if risk["monte_carlo"] is None:
+            raise EvidenceUnavailable("Discovery risk is not established for this observation.")
+        return risk
 
     @cached_property
     def comparison(self):
@@ -326,6 +329,8 @@ class Evidence:
             return _rows("Prior work", "PPC · TAR-5A-2025 actuals", rows, "id tag variance_hours cause", HISTORY_NOTE,
                          "planned_hours actual_hours variance_hours balance_hours planned_cost actual_cost variance_cost balance_cost")
         if source == "signals":
+            if not self.ot["streams"] or self.ot["status"] != "established":
+                raise EvidenceUnavailable("Operating evidence is not established for this observation.")
             rows = [dict(id=r["stream_id"], tag=r["equipment_tag"], instrument=r["instrument_tag"], metric=r["metric_name"],
                          units=r["unit"], value=r["latest_value_as_of"], status=r["latest_iow_status_as_of"],
                          excursion_hours=r["cumulative_excursion_hours_as_of"], tier=r["iow_tier"],
@@ -335,13 +340,17 @@ class Evidence:
                 display = "instrument tag limits units"
                 if re.search(r"\b(?:readings?|values?|conditions?|status)\b", self.q.question, re.I):
                     display += " value status"
-            return _rows("Operating signals", "PPC historian · IOW", rows, display, REVIEW_NOTE, "excursion_hours")
+            inherited = [s["equipment_tag"] for s in self.ot["streams"] if s["value_basis"] == "INHERITED_ASSUMPTION"]
+            basis = "PPC World Model v2 · IOW · Operating limits are inherited assumptions."
+            if inherited:
+                basis += " · Inherited assumptions for " + ", ".join(sorted(inherited))
+            return _rows("Operating signals", basis, rows, display, REVIEW_NOTE, "excursion_hours")
         if source == "risk":
             rows = [dict(id=r["equipment_tag"], tag=r["equipment_tag"], kind=r["equipment_class"],
                          failure=r["iso14224_failure_mode"], status=r["iow_status_as_of"],
                          excursion_hours=r["cumulative_iow_hours_as_of"],
                          probability=round(r["trigger_probability"] * 100, 2)) for r in self.risk["asset_risk_drivers"]]
-            return _rows("Discovery risk", "PPC · 2025 actuals and IOW · discovery model", rows,
+            return _rows("Discovery risk", "PPC · 2025 actuals and IOW · discovery model · " + self.risk["operating_basis"], rows,
                          "id probability status failure", "Probabilities are model percentages, not observations.",
                          "excursion_hours probability")
         raise InvalidRead

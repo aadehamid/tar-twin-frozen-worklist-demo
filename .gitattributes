@@ -28,4 +28,7 @@ Caddyfile* text eol=lf
 # Preserve exact SHA-256 bytes of vendored PPC unit5a-v1/ snapshot across OS checkouts and git archive
 data/upstream/unit5a-v1/** -text
 data/upstream/unit5a-bay/** -text
+# These two are copies of PPC files, and lock.json holds the SHA-256 of the first.
+apps/twin/backend/twin/world_bundle_consumer.py -text
+data/upstream/world-bundle/parity_vectors.json -text
 *.glb binary

@@ -3321,7 +3321,7 @@ def create_app(
         return out
 
     @api.get("/api/v1/documents/{filename}")
-    def get_supporting_document(filename: str):
+    def get_supporting_document(filename: str, archive: bool = Query(False)):
         safe = Path(filename).name
         if safe != filename or "/" in filename or "\\" in filename or ".." in filename:
             raise HTTPException(status_code=400, detail="Invalid document filename")
@@ -3332,6 +3332,9 @@ def create_app(
         meta = allowed.get(safe)
         if meta is None:
             raise HTTPException(status_code=404, detail=f"Document {safe} not found")
+        archived = meta.get("archive_only") is True
+        if archived and not archive:
+            raise HTTPException(status_code=410, detail="Historical document. Use the archive download in Documents.")
         fpath = resolve_supporting_document_path(scen_dir, safe)
         if fpath is None or not fpath.is_file():
             raise HTTPException(status_code=404, detail=f"Document file {safe} missing")
@@ -3352,6 +3355,9 @@ def create_app(
         }
         media, disposition = media_map.get(ext, ("application/octet-stream", "attachment"))
         safe_disp_name = safe.replace('"', "").replace("\r", "").replace("\n", "")
+        if archived:
+            disposition = "attachment"
+            safe_disp_name = "archive-unit5a-v1-" + safe_disp_name
         headers = {
             "Content-Disposition": f'{disposition}; filename="{safe_disp_name}"',
             "X-Content-Type-Options": "nosniff",

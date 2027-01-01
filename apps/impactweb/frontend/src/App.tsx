@@ -1354,8 +1354,8 @@ export default function App() {
                             </span>
                           )}
                           {wr.nii_candidate && (
-                            <span className="inline-flag flag-info" title="API 580/581 non-intrusive inspection deferral candidate">
-                              NII candidate
+                            <span className="inline-flag flag-info" title="Check operating evidence before considering non-intrusive inspection">
+                              NII review flag
                             </span>
                           )}
                           {wr.requires_downtime === false && (
@@ -2138,7 +2138,7 @@ function WorkRequestDrawer({
                 <span className="field-hint">API 580/581 RBI tier</span>
                 <div className="gov-val">
                   {labelize(wr.rbi_tier || "medium")}
-                  {wr.nii_candidate ? " · NII deferral candidate" : ""}
+                  {wr.nii_candidate ? " · NII review flag" : ""}
                 </div>
               </div>
               <div>

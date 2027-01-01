@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from collections import Counter
+import json
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from twin.planning_network import project_network
+from twin.planning_network import matches_issue, project_network
+from twin.world_bundle import EQUIPMENT
 from twin.unit5a_bay_access import read_bay
 from twin.observable import EvidenceUnavailable, ObservableClient, _parse_aware_utc
 
@@ -68,18 +70,23 @@ def _work_calendars(header: dict, rows: dict, reviews: list[dict]) -> dict[str, 
 
 class P6ScheduleClient(ObservableClient):
     def bay_asset(self, asset: str, month: str) -> tuple[dict, bytes] | None:
-        """The optional illustration has separate receipts for the pinned offline issue."""
+        """The optional illustration has separate receipts for the matching issued plan."""
         if self.live:
-            raise EvidenceUnavailable("No bay illustration is pinned to the live schedule")
+            raise EvidenceUnavailable("No bay illustration is pinned to the live row service")
         header, rows, _ = self._issued_schedule(month)
         if not header or not rows["shift_reviews"]:
             return None
         base = self.data_dir / "upstream"
         try:
+            master = base / "unit5a-v1/plant/equipment-master.json"
+            if not matches_issue(self._v2_loader.schedule, header, rows):
+                return None
+            if self.world and self.world.slices[EQUIPMENT] != json.loads(master.read_bytes()):
+                return None
             principal = self._v2_loader.manifest["access_history"]["offline_principals"][self.ppc_role]
             study, raw = read_bay(
                 base / "unit5a-bay", asset, expected_sha256=BAY_MANIFEST, source=base / "unit5a-v2",
-                master=base / "unit5a-v1/plant/equipment-master.json", principal=principal,
+                master=master, principal=principal,
                 role=self.ppc_role, cutoff=self.cutoff(month)[1],
             )
         except PermissionError:
@@ -93,6 +100,13 @@ class P6ScheduleClient(ObservableClient):
                            for row in rows["shift_reviews"])):
             return None
         return study, raw
+
+    def graph_schedule(self) -> dict | None:
+        """The graph is a T-0 view of the same validated plan as the schedule screen."""
+        header, rows, _ = self._issued_schedule("T-0")
+        if not header:
+            return None
+        return {**header, **{key: rows[key] for key in ("activities", "logistics_objects", "permits")}}
 
     def _issued_schedule(self, month: str) -> tuple[dict, dict[str, list[dict]], str | None]:
         """Verify a dated schedule before using its rows for a drawing or a forecast."""

@@ -66,7 +66,7 @@ For the separate C-5101 nozzle exercise, 420 h is a setup assumption. Only the o
 
 ### The turnaround demo (`TAR-5A-2028`)
 
-With Unit `5A` running at `42,000 BPSD` (`60,000 BPSD` nameplate) and reactor WABT nearing its `385.0 C` end-of-run limit, Pearland Refinery A is preparing a `28`-day, `$22M` turnaround (`TAR-5A-2028`). `6` discipline teams have submitted `200` candidate work requests in free text, including field nicknames, duplicates, shared isolation setups, and wrong-unit traps. IMPACT Web and the Unit `5A` Digital Twin work together to turn that messy intake into an auditable `3.1` Frozen Work List and govern late post-freeze scope growth.
+Unit 5A has a 60,000 BPSD nameplate and a 42,000 BPSD design case. Pearland Refinery A is preparing a `28`-day, `$22M` turnaround (`TAR-5A-2028`). `6` discipline teams have submitted `200` candidate work requests in free text, including field nicknames, duplicates, shared isolation setups, and wrong-unit traps. IMPACT Web and the Unit `5A` Digital Twin work together to turn that messy intake into an auditable `3.1` Frozen Work List and govern late post-freeze scope growth.
 
 ---
 
@@ -81,7 +81,7 @@ In turnaround preparation, teams need a clean separation between **governance** 
 
 ### Data foundation: structured deterministic data vs unstructured and visual documents
 
-All structured plant and turnaround records are deterministic synthetic data for Pearland Refinery A `Unit 5A`. PPC authors the read-only plant baseline vendored under `data/upstream/unit5a-v1/plant/` (`32` major equipment items, `30` PSVs, `120` valves with `112` isolation boundary valves across `ENV-510-01` to `ENV-510-06`, `143` instruments, `70` piping segments) and the `18` observable Stage 1 to 3 supporting documents under `data/upstream/unit5a-v1/context/` (including `unit-5a-master-blinds-list.csv`). TAR generates the `200` candidate work requests and turnaround scenario records under `data/scenario/`, anchored to the same process physics (`42,000 BPSD` current diesel hydrotreater feed rate, `60,000 BPSD` nameplate, `382.1 C` current WABT against `385.0 C` end-of-run limit).
+All structured plant and turnaround records are deterministic synthetic data for Pearland Refinery A `Unit 5A`. PPC authors the read-only plant baseline vendored under `data/upstream/unit5a-v1/plant/` (`32` major equipment items, `30` PSVs, `120` valves with `112` isolation boundary valves across `ENV-510-01` to `ENV-510-06`, `143` instruments, `70` piping segments) and the `18` observable Stage 1 to 3 supporting documents under `data/upstream/unit5a-v1/context/` (including `unit-5a-master-blinds-list.csv`). TAR generates the `200` candidate work requests and turnaround scenario records under `data/scenario/`, using those equipment identities. Only the World Model v2 bundle supplies operating readings.
 
 Alongside the structured records, five interactive ISA 5.1 P&ID sheets (`510-PID-001` through `510-PID-005` under `data/scenario/dexpi/`) and the `18` vendored supporting documents (four TAR operational emails, five TAR and lookback PDFs, the Master Blinds List CSV, and the eight Stage 2 PPC-018 artifacts: one each of DOCX, Plotly HTML, XLSX, PPTX, VTT, EML, PDF, and OT JSON) provide cross-checked engineering context.
 
@@ -122,12 +122,7 @@ The workshop grouped the Turnaround Scheduler, Materials / Kitting Coordinator a
 2. **Work requests (`200`):** Searchable, filterable table showing each request's ID, title, raw free-text `Equipment text`, area, RIPT score (`8..25`), mandatory flag, hours/cost, and status.
 3. **Work Request edit drawer:** Clicking any row opens its full scope description, craft-hour breakdown, RBI/API 571 damage mechanism, NII candidate flag, T-18 IFC status, 2025 Lookback temporary repair link, challenge comments, and a **View in twin** deep link that opens that exact item in the Digital Twin.
 4. **+ New work request:** Lets a discipline engineer or planner submit a new candidate work request before freeze, keeping the `Equipment text (free text)` field intentionally open just like real turnaround intake.
-5. **Read-only Documents drawer:** Opens the Unit `5A` evidence pack inline without leaving the register:
-   - `email-01-c5101-nozzle-n3-late-add.eml` (discretionary late nozzle N3 addition request)
-   - `email-02-k5101-dry-gas-seal-late-add.eml` (recycle compressor dry gas seal alert)
-   - `email-03-online-executable-downtime-reject.eml` (challenge rejecting online-executable work from TAR)
-   - `email-04-d5102-late-capital-missing-ifc.eml` (capital tie-in missing T-18 IFC package)
-   - `brief-api510-inspection-d5102-a5101-c5102.pdf`, `lookback-2025-unit5a-phase7.pdf`, `memo-wm3-catalyst-eor-r5101-r5102.pdf`, `minutes-drb-scope-challenge-tar5a.pdf`, `report-e5101-exchanger-fouling-ep.pdf`, and `unit-5a-master-blinds-list.csv`.
+5. **Documents.** The eight Stage 2 records, the dry gas seal email, the catalyst memo, the exchanger report, the inspection brief and the board minutes are archive downloads. They contain earlier operating or cost assumptions. The three other emails, the 2025 lookback and the Master Blinds List open in the register.
 
 ### How we solve this gap technically
 
@@ -257,8 +252,8 @@ In the cut-line ranking and shared-setup preview:
 
 1. **Cold Eyes 5-gate readiness checklist.** Check 95% tag matching, shutdown work, designated repair requests, T-18 IFC drawings and the review of duplicate pairs and shared bundles. IMPACT Web can freeze a list while readiness checks remain open. The board records its decision separately.
 2. **Post-freeze growth.** Compare approved changes with the frozen hours. Pending changes stay separate. Without a comparable period the Twin cannot rank the result against other turnarounds.
-3. **Planning economics.** PPC’s unvalidated margin model uses `$1,979,059/day`, or about $55.4M over 28 days. The workshop also shows a $2.0M/day placeholder and a $2.5M illustration. Both are unvalidated assumptions. A change in labor hours does not establish a shorter outage.
-4. **Engineering evidence.** Distinguish the 382.1 C process basis from dated operating records and the 385.0 C end-of-run limit. Review the RBI, NII and T-18 indicators. One-In, One-Out suggestions are read-only.
+3. **Planning economics.** The Twin shows the dated PPC margin to the cent when the role has the issued estimate. The workshop also shows a $2.0M/day placeholder, labeled `SCENARIO_ASSUMPTION`, and a $2.5M illustration. Both are unvalidated assumptions. A change in labor hours does not establish a shorter outage.
+4. **Engineering evidence.** Choose Operating month on Baseline and KPIs. Check World Model v2 readings for the guard reactor R-5101, main reactor R-5102 and diesel sulfur at AI-5102. Only the main reactor controls the remaining life estimate. View operating trends opens R-5102 at that month. An unavailable reading or estimate displays as Not established. Review the RBI, NII and T-18 indicators. One-In, One-Out suggestions are read-only.
 5. **`Raise change request`:** When `Twin write-through` is ON, `J. Planner` (or Admin) raises a prefilled Change Request directly from an asset (with shared-setup context and read-only One-In, One-Out suggestions); when OFF, the modal stays read-only and offers a one-click copy block for manual entry in IMPACT Web.
 6. **Check the plan.** Open **4.1 Work packages** or **4.2 Execution plan and logistics** at the selected evidence date. Review the illustrative pack and schedule before considering live integration.
 

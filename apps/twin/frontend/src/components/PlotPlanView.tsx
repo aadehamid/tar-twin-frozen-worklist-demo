@@ -88,7 +88,7 @@ export const PlotPlanView: React.FC<PlotPlanViewProps> = ({
   const showBay = signedIn && location.bay;
   const reads = useDecisionData(location, signedIn, scopeItems);
   const assetCtx = reads.context.data;
-  const impact = useRead(month === "T-0" && selectedTag ? selectedTag : null,
+  const impact = useRead(month === "T-0" && selectedTag ? JSON.stringify([exerciseId, selectedTag]) : null,
     (signal) => twinApi.equipmentImpact(selectedTag, exerciseId, signal), scopeItems).data;
   const review = panel === "shift" && reads.schedule.data?.schedule_available
     ? shiftWindow(reads.schedule.data, shift) : null;

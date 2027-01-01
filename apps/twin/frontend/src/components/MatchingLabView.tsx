@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { twinApi } from "../api";
+import { useRead } from "../decisionData";
 import {
   countByOrigin,
   formatRuntimeSource,
@@ -8,7 +9,7 @@ import {
   pickMatchingLabExamples,
   type ClassificationFilter,
 } from "../classification";
-import type { FeaturedWalkthroughResponse, LabCompareResponse, LabStepResponse, ScopeItem } from "../types";
+import type { FeaturedWalkthroughResponse, LabCompareResponse, ScopeItem } from "../types";
 import { SideQuestionsPanel } from "./SideQuestionsPanel";
 
 interface MatchingLabViewProps {
@@ -26,7 +27,9 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
 }) => {
   const [originFilter, setOriginFilter] = useState<ClassificationFilter>("all");
   const [selectedId, setSelectedId] = useState<string>(initialRequestId || "WR-5A-0147");
-  const [stepData, setStepData] = useState<LabStepResponse | null>(null);
+  const step = useRead(selectedId ? JSON.stringify([exerciseId, selectedId]) : null,
+    (signal) => twinApi.labStep(selectedId, exerciseId, signal));
+  const stepData = step.data;
   const [compareData, setCompareData] = useState<LabCompareResponse | null>(null);
   const [walkthrough, setWalkthrough] = useState<FeaturedWalkthroughResponse | null>(null);
   const [loadingCompare, setLoadingCompare] = useState<boolean>(false);
@@ -63,22 +66,6 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
       cancelled = true;
     };
   }, [exerciseId]);
-
-  useEffect(() => {
-    if (!selectedId) return;
-    let cancelled = false;
-    twinApi
-      .labStep(selectedId, exerciseId)
-      .then((res) => {
-        if (!cancelled) setStepData(res);
-      })
-      .catch(() => {
-        // ignore transient lookup
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [exerciseId, selectedId]);
 
   const modes = compareData?.modes;
   const codeOnly = modes?.code_only;
@@ -272,6 +259,9 @@ export const MatchingLabView: React.FC<MatchingLabViewProps> = ({
       )}
 
       {/* Single-request Code vs AI step-through */}
+      {step.error && <div className="notice err" role="alert">
+        {step.error} <button type="button" className="btn-subtle" onClick={step.retry}>Try again</button>
+      </div>}
       {stepData && (
         <div className="split-even" style={{ marginBottom: "1rem" }}>
           <section className="surface-panel panel-code">
