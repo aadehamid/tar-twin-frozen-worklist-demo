@@ -208,11 +208,11 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `DECIDER_MODEL` | Legacy decision model ID | empty |
 | `REASON_MODEL` | Explanation model for match reasons and optional planning answers | empty |
 | `TWIN_PLANNING_AI_ONLY` | Reserve configured models for Ask the Twin. Matching, graph queries and the labs use local logic or recorded examples. | `false` |
-| `WORLD_BUNDLE_DIR` | Local read-only directory path to a pinned PPC World Model v2 bundle (`2.0.0`). In Docker, mount it read-only via a local Compose override. See [bundle contract](data/upstream/world-bundle/README.md). | empty |
-| `WORLD_BUNDLE_URL` | Authenticated HTTPS address for a read-only World Model v2 bundle (used with `PPC_SESSION_TOKEN`) | empty |
-| `PPC_OBSERVABLE_API_URL` | Base URL for an authenticated PPC observable API when reading live evidence | empty |
-| `PPC_SESSION_TOKEN` | Bearer token for `WORLD_BUNDLE_URL` or `PPC_OBSERVABLE_API_URL` | empty |
+| `WORLD_BUNDLE_DIR` | Local read-only directory path to a pinned PPC World Model v2 bundle (`2.0.0`). In Docker, mount it read-only via an external Compose override. Leave `WORLD_BUNDLE_URL` and `PPC_OBSERVABLE_API_URL` blank. See [bundle contract](data/upstream/world-bundle/README.md). | empty |
+| `WORLD_BUNDLE_URL` | Authenticated HTTPS address for a read-only World Model v2 bundle. Requires `PPC_SESSION_TOKEN` and a dedicated non-example `TWIN_SYNC_TOKEN` on both IMPACT Web and Twin. Leave `WORLD_BUNDLE_DIR` and `PPC_OBSERVABLE_API_URL` blank. | empty |
+| `PPC_SESSION_TOKEN` | Bearer token for `WORLD_BUNDLE_URL` or `PPC_OBSERVABLE_API_URL` (separate from `TWIN_SYNC_TOKEN`) | empty |
 | `PPC_ROLE` | Role scope applied when reading World Model v2 operating history | `Planner` |
+| `PPC_OBSERVABLE_API_URL` | Separate legacy planning connector (supplies planning data only, not operating history). Setting it alongside `WORLD_BUNDLE_DIR` or `WORLD_BUNDLE_URL` stops startup. | empty |
 | `NEO4J_URI` | Twin graph store | `bolt://neo4j:7687` |
 | `DATABASE_URL` | IMPACT Web PostgreSQL connection string | Compose Postgres URL |
 

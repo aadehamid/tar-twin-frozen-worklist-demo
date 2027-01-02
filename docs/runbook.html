@@ -1104,16 +1104,39 @@ Invoke-RestMethod http://127.0.0.1:8000/twin/api/v1/utils/health-check/</code></
 
           <div class="env-block" data-env-panel="macos,windows">
             <h3>Attach a local World Model v2 bundle (optional, D26)</h3>
+            <div class="callout warn">
+              <p><strong>Keep private bundles local.</strong> While a World Model v2 bundle is configured, keep this application, its logs, and any exports strictly on this machine. Do not open a tunnel or share the URL externally until the owner approves publication.</p>
+            </div>
             <p>
-              Without a configured bundle, <code>GET /twin/api/v1/world-bundle</code> returns <code>"mode": "not_established"</code> and Baseline &amp; KPIs shows <strong>Not established</strong> for operating history. To attach a local copy of the pinned <code>2.0.0</code> bundle, check it against <code>data/upstream/world-bundle/lock.json</code>, mount it read-only into <code>twin</code> through an untracked Compose override setting <code>WORLD_BUNDLE_DIR=/mnt/ppc-world-bundle</code> and <code>PPC_ROLE=Planner</code>, and verify <code>/twin/api/v1/world-bundle</code> reports <code>"mode": "pinned"</code> and <code>"bundle_version": "2.0.0"</code>. For authenticated HTTPS reads, set <code>WORLD_BUNDLE_URL</code>, <code>PPC_SESSION_TOKEN</code>, and <code>PPC_ROLE</code> in <code>.env.local</code> instead (see <code>data/upstream/world-bundle/README.md</code>).
+              Without a configured bundle, <code>GET /twin/api/v1/world-bundle</code> returns <code>"mode": "not_established"</code> and Baseline &amp; KPIs shows <strong>Not established</strong> for operating history. Use either <code>WORLD_BUNDLE_DIR</code> (local folder) or <code>WORLD_BUNDLE_URL</code> (authenticated HTTPS), never both. Leave <code>PPC_OBSERVABLE_API_URL</code> blank because setting that legacy planning connector alongside a bundle stops startup.
             </p>
+            <p>
+              <strong>Option 1 (local folder):</strong> verify the pinned <code>2.0.0</code> folder against <code>data/upstream/world-bundle/lock.json</code>, create an override file outside the checkout (for example <code>../compose.world-bundle.override.yml</code>) mounting it read-only to <code>/mnt/ppc-world-bundle</code> with <code>WORLD_BUNDLE_DIR=/mnt/ppc-world-bundle</code> and <code>PPC_ROLE=Planner</code>, restart Compose with that third <code>-f</code> path, and verify <code>/twin/api/v1/world-bundle</code> returns <code>"mode": "pinned"</code> and <code>"bundle_version": "2.0.0"</code>.
+            </p>
+            <p>
+              <strong>Option 2 (authenticated HTTPS):</strong> set <code>WORLD_BUNDLE_URL</code>, <code>PPC_SESSION_TOKEN</code>, <code>PPC_ROLE</code>, and a dedicated non-example <code>TWIN_SYNC_TOKEN</code> shared by both <code>impactweb</code> and <code>twin</code> (separate from <code>PPC_SESSION_TOKEN</code>) in <code>.env.local</code>. Leave <code>WORLD_BUNDLE_DIR</code> and <code>PPC_OBSERVABLE_API_URL</code> blank, run <code>docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d impactweb twin</code>, sign in to read live history, and verify <code>"mode": "live"</code> (Baseline &amp; KPIs shows <strong>Authenticated bundle 2.0.0</strong>). See <code>data/upstream/world-bundle/README.md</code>.
+            </p>
+          </div>
+          <div class="env-block" data-env-panel="macos">
             <div class="code-wrap">
               <div class="code-head">
-                <span class="code-lang">verify local World Model v2 bundle</span>
+                <span class="code-lang">bash (macOS): verify and attach local 2.0.0 bundle</span>
                 <button type="button" class="copy-btn">Copy</button>
               </div>
               <pre><code>python3 scripts/open_world_bundle.py /path/to/ppc-world-bundle/2.0.0 --check-only
+docker compose -f compose.yml -f compose.local.yml -f ../compose.world-bundle.override.yml --env-file .env.local up -d
 curl -fsS http://127.0.0.1:8000/twin/api/v1/world-bundle</code></pre>
+            </div>
+          </div>
+          <div class="env-block" data-env-panel="windows">
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">PowerShell (Windows): verify and attach local 2.0.0 bundle</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>python scripts/open_world_bundle.py C:\path\to\ppc-world-bundle\2.0.0 --check-only
+docker compose -f compose.yml -f compose.local.yml -f ..\compose.world-bundle.override.yml --env-file .env.local up -d
+Invoke-RestMethod http://127.0.0.1:8000/twin/api/v1/world-bundle</code></pre>
             </div>
           </div>
 
@@ -1151,6 +1174,9 @@ scripts/deploy.sh main</code></pre>
 
           <div class="env-block" data-env-panel="macos,windows">
             <h3>Tunnel sharing options (macOS and Windows)</h3>
+            <div class="callout warn">
+              <p><strong>Do not share a private World Model v2 bundle over a tunnel.</strong> If <code>WORLD_BUNDLE_DIR</code> or <code>WORLD_BUNDLE_URL</code> is configured, keep this application, its logs, and any exports strictly local on this machine until the owner approves publication.</p>
+            </div>
             <ol>
               <li><strong>Cloudflare Quick Tunnel (open link, no account needed).</strong> Add <code>--protocol http2</code> if a corporate firewall blocks UDP/QUIC. Press <code>Ctrl+C</code> to close the tunnel immediately.</li>
               <li><strong>Cloudflare Protected Quick Tunnel (email one-time PIN gate).</strong> Restricts access to listed email addresses with no Cloudflare account needed.</li>
@@ -1349,13 +1375,13 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
             <li>
               <label class="check-item">
                 <input type="checkbox" data-check-id="clusters-kpi" />
-                <span>Verified Clusters &amp; Cut Line bundles, what-if budget controls, Baseline &amp; KPIs unvalidated value labels, and Unit 5A operating history (Not established when unconfigured, or World Model v2 bundle <code>2.0.0</code> with Operating month <code>T-0</code> to <code>T-12</code> and View operating trends opening <code>R-5102</code> when attached).</span>
+                <span>Verified Clusters &amp; Cut Line bundles, what-if budget controls, and Baseline &amp; KPIs unvalidated value labels. Checked Unit 5A operating history (Not established without a bundle, Pinned bundle <code>2.0.0</code> for a local folder, or Authenticated bundle <code>2.0.0</code> after sign-in for HTTPS), Operating month <code>T-12</code> to <code>T-0</code>, and View operating trends opening <code>R-5102</code>.</span>
               </label>
             </li>
             <li>
               <label class="check-item">
                 <input type="checkbox" data-check-id="share-guard" />
-                <span>If sharing a laptop tunnel, verified placeholder secrets in <code>.env.local</code> were replaced and tested the public URL in a private browser window.</span>
+                <span>If sharing a laptop tunnel, verified no private World Model v2 bundle is attached, placeholder secrets in <code>.env.local</code> were replaced, and the public URL works in a private browser window.</span>
               </label>
             </li>
           </ul>
