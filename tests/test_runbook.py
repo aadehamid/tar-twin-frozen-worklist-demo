@@ -119,6 +119,10 @@ def test_runbook_html_is_offline_standalone_and_interactive() -> None:
     assert 'data-platform="windows"' in html
     assert 'data-platform="exedev"' in html
     assert 'type="checkbox"' in html, "Provide interactive pre-demo checklist checkboxes"
+    assert 'data-check-id="clusters-kpi-d26"' in html, "Use fresh D26 checklist ID for updated Baseline & KPIs check"
+    assert 'data-check-id="share-guard-d26"' in html, "Use fresh D26 checklist ID for updated private-bundle tunnel guard"
+    assert 'data-check-id="clusters-kpi"' not in html, "Do not reuse pre-D26 checklist ID for changed operating-history check"
+    assert 'data-check-id="share-guard"' not in html, "Do not reuse pre-D26 checklist ID for changed tunnel privacy guard"
     assert "copy-btn" in html, "Provide copy buttons on command blocks"
 
 

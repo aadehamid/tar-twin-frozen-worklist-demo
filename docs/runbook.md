@@ -172,6 +172,67 @@ Invoke-RestMethod http://127.0.0.1:8000/twin/api/v1/utils/health-check/
 docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d
 ```
 
+### Attach a local World Model v2 bundle (optional, D26)
+
+Warning: while a private World Model v2 bundle is configured, keep this application, its logs, and any exports strictly on this machine. Do not open a tunnel or share the URL externally until the owner approves publication.
+
+Under [D26](decisions.md), World Model v2 is the sole source of current Unit 5A operating history. Without a configured bundle, `GET /twin/api/v1/world-bundle` returns `"mode": "not_established"`, and **Baseline & KPIs** labels operating history values **Not established**.
+
+Use only one bundle source (`WORLD_BUNDLE_DIR` or `WORLD_BUNDLE_URL`), never both. Leave `PPC_OBSERVABLE_API_URL` blank in `.env.local` (that separate legacy planning connector cannot supply operating history, and setting it alongside a bundle stops startup).
+
+#### Option 1: pinned local bundle folder (`WORLD_BUNDLE_DIR`)
+
+1. Verify a local copy of the pinned `2.0.0` bundle against `data/upstream/world-bundle/lock.json`.
+
+**macOS / Linux (bash):**
+```bash
+python3 scripts/open_world_bundle.py /path/to/ppc-world-bundle/2.0.0 --check-only
+```
+
+**Windows PowerShell:**
+```powershell
+python scripts/open_world_bundle.py C:\path\to\ppc-world-bundle\2.0.0 --check-only
+```
+
+2. Create a local Compose override file outside the repository checkout (for example `../compose.world-bundle.override.yml`) so it stays outside Git:
+
+```yaml
+services:
+  twin:
+    environment:
+      WORLD_BUNDLE_DIR: /mnt/ppc-world-bundle
+      PPC_ROLE: Planner
+    volumes:
+      - /path/to/ppc-world-bundle/2.0.0:/mnt/ppc-world-bundle:ro
+```
+
+3. Restart the stack with the external override path, then verify `GET /twin/api/v1/world-bundle` reports `"mode": "pinned"` and `"bundle_version": "2.0.0"`.
+
+**macOS / Linux (bash):**
+```bash
+docker compose -f compose.yml -f compose.local.yml -f ../compose.world-bundle.override.yml --env-file .env.local up -d
+curl -fsS http://127.0.0.1:8000/twin/api/v1/world-bundle
+```
+
+**Windows PowerShell:**
+```powershell
+docker compose -f compose.yml -f compose.local.yml -f ..\compose.world-bundle.override.yml --env-file .env.local up -d
+Invoke-RestMethod http://127.0.0.1:8000/twin/api/v1/world-bundle
+```
+
+#### Option 2: authenticated HTTPS bundle (`WORLD_BUNDLE_URL`)
+
+1. In `.env.local`, set `WORLD_BUNDLE_URL`, `PPC_SESSION_TOKEN`, and `PPC_ROLE`. Replace `TWIN_SYNC_TOKEN` with a dedicated non-example secret shared by both `impactweb` and `twin` (separate from `PPC_SESSION_TOKEN`; startup refuses the example sync tokens for live PPC sources). Leave `WORLD_BUNDLE_DIR` and `PPC_OBSERVABLE_API_URL` blank.
+2. Recreate both services so both load the updated settings:
+
+```bash
+docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d impactweb twin
+```
+
+3. Sign in to the exercise before reading live history. Verify `GET /twin/api/v1/world-bundle` returns `"mode": "live"` and `"bundle_version": "2.0.0"`. **Baseline & KPIs** shows **World Model v2 · Authenticated bundle 2.0.0**.
+
+See the [bundle contract](../data/upstream/world-bundle/README.md) for the full schema, cutoff calendar, and role rules.
+
 ### exe.dev VM: deploying and updating
 
 1. On the VM, ensure `/opt/tar-twin/.env` exists with `AUTH_MODE=exe`, fresh random secrets, `FACILITATOR_EMAILS` set to the operator email list, and file permissions set to `600`:
@@ -210,6 +271,8 @@ HTTPS site can append `/operator` to its address. See
 [operator access](hosting.md#operator-access) for laptop and hosted settings.
 
 ### Sharing a laptop demo over a tunnel
+
+Warning: do not open a tunnel or share the URL while a private World Model v2 bundle (`WORLD_BUNDLE_DIR` or `WORLD_BUNDLE_URL`) is attached. Keep any instance with a private bundle, its logs, and its exports strictly local on this machine until the owner approves publication.
 
 Both macOS and Windows bind the Caddy edge proxy to `127.0.0.1:8000` only. Caddy strips any incoming `X-ExeDev-*` and `X-Edge-Auth` headers on local runs. Pick one tunnel option:
 
@@ -425,7 +488,7 @@ Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twi
 3. **Plant Graph** loads the color-coded circle nodes and lets you expand full-screen or click **Explore in Neo4j**.
 4. **Matching Lab** shows the side-by-side deterministic vs AI decision example with 7-step mapping trace.
 5. **Clusters & Cut Line** lists shared-setup bundles with planner validation and interactive what-if budget controls.
-6. **Baseline & KPIs** shows match-rate readiness separately from freeze status and displays unvalidated value labels clearly.
+6. **Baseline & KPIs** shows match-rate readiness separately from freeze status and labels unvalidated values clearly. Check **Unit 5A operating history** as well. Without a bundle, values read **Not established**. With a local folder attached, the header reads **World Model v2 · Pinned bundle 2.0.0**. With an authenticated HTTPS bundle, the header reads **World Model v2 · Authenticated bundle 2.0.0** after sign-in. Choose an **Operating month** (`T-12` to `T-0`) and select **View operating trends** to open `R-5102`.
 7. **TAR Controls** confirms `twin_write_through` is **ON** by default (and can be toggled **OFF** anytime to demonstrate strict Release One read-only fallback).
 
 ### Step 4: Run the scripted post-freeze late-scope simulation (local laptop only)
@@ -536,5 +599,5 @@ When replaying older workshop notes against `TAR-5A-2028`, use this 1-to-1 mappi
 - [docs/hosting.md](hosting.md): exe.dev architecture, 4 GB memory budget, threat model, and validation gates.
 - [docs/scenario-spec.md](scenario-spec.md): Unit 5A equipment, planted problems, and 11-minute demo walkthrough.
 - [docs/interactive-planning.md](interactive-planning.md): role matrix, workshop clock, injects, and 3-hour facilitator agenda.
-- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D25).
+- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D26).
 - [docs/beyond-workshop-value.md](beyond-workshop-value.md): industry value case, post-workshop roadmap, and `v1.0-workshop-baseline` revisit guide.
