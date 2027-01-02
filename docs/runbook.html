@@ -1102,6 +1102,21 @@ Invoke-RestMethod http://127.0.0.1:8000/twin/api/v1/utils/health-check/</code></
             </ol>
           </div>
 
+          <div class="env-block" data-env-panel="macos,windows">
+            <h3>Attach a local World Model v2 bundle (optional, D26)</h3>
+            <p>
+              Without a configured bundle, <code>GET /twin/api/v1/world-bundle</code> returns <code>"mode": "not_established"</code> and Baseline &amp; KPIs shows <strong>Not established</strong> for operating history. To attach a local copy of the pinned <code>2.0.0</code> bundle, check it against <code>data/upstream/world-bundle/lock.json</code>, mount it read-only into <code>twin</code> through an untracked Compose override setting <code>WORLD_BUNDLE_DIR=/mnt/ppc-world-bundle</code> and <code>PPC_ROLE=Planner</code>, and verify <code>/twin/api/v1/world-bundle</code> reports <code>"mode": "pinned"</code> and <code>"bundle_version": "2.0.0"</code>. For authenticated HTTPS reads, set <code>WORLD_BUNDLE_URL</code>, <code>PPC_SESSION_TOKEN</code>, and <code>PPC_ROLE</code> in <code>.env.local</code> instead (see <code>data/upstream/world-bundle/README.md</code>).
+            </p>
+            <div class="code-wrap">
+              <div class="code-head">
+                <span class="code-lang">verify local World Model v2 bundle</span>
+                <button type="button" class="copy-btn">Copy</button>
+              </div>
+              <pre><code>python3 scripts/open_world_bundle.py /path/to/ppc-world-bundle/2.0.0 --check-only
+curl -fsS http://127.0.0.1:8000/twin/api/v1/world-bundle</code></pre>
+            </div>
+          </div>
+
           <div class="env-block" data-env-panel="exedev">
             <h3>exe.dev VM: deploy prebuilt images</h3>
             <ol>
@@ -1334,7 +1349,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8000/impactweb/api/v1/admi
             <li>
               <label class="check-item">
                 <input type="checkbox" data-check-id="clusters-kpi" />
-                <span>Verified Clusters &amp; Cut Line bundles, what-if budget controls, and Baseline &amp; KPIs unvalidated value labels.</span>
+                <span>Verified Clusters &amp; Cut Line bundles, what-if budget controls, Baseline &amp; KPIs unvalidated value labels, and Unit 5A operating history (Not established when unconfigured, or World Model v2 bundle <code>2.0.0</code> with Operating month <code>T-0</code> to <code>T-12</code> and View operating trends opening <code>R-5102</code> when attached).</span>
               </label>
             </li>
             <li>

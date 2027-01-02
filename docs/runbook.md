@@ -172,6 +172,37 @@ Invoke-RestMethod http://127.0.0.1:8000/twin/api/v1/utils/health-check/
 docker compose -f compose.yml -f compose.local.yml --env-file .env.local up -d
 ```
 
+### Attach a local World Model v2 bundle (optional, D26)
+
+Under [D26](decisions.md), World Model v2 is the sole source of current Unit 5A operating history. Without a configured bundle, `GET /twin/api/v1/world-bundle` returns `"mode": "not_established"`, and **Baseline & KPIs** labels operating history values **Not established**.
+
+1. Verify a local copy of the pinned `2.0.0` bundle against `data/upstream/world-bundle/lock.json`:
+
+```bash
+python3 scripts/open_world_bundle.py /path/to/ppc-world-bundle/2.0.0 --check-only
+```
+
+2. To mount that read-only directory into the local Docker `twin` container, create an untracked local override file (for example `compose.world-bundle.override.yml`) outside Git:
+
+```yaml
+services:
+  twin:
+    environment:
+      WORLD_BUNDLE_DIR: /mnt/ppc-world-bundle
+      PPC_ROLE: Planner
+    volumes:
+      - /path/to/ppc-world-bundle/2.0.0:/mnt/ppc-world-bundle:ro
+```
+
+3. Start or update the local stack with the override, then verify the Twin reports `"mode": "pinned"` and `"bundle_version": "2.0.0"`:
+
+```bash
+docker compose -f compose.yml -f compose.local.yml -f compose.world-bundle.override.yml --env-file .env.local up -d
+curl -fsS http://127.0.0.1:8000/twin/api/v1/world-bundle
+```
+
+For authenticated HTTPS access instead of a local directory, set `WORLD_BUNDLE_URL`, `PPC_SESSION_TOKEN`, and `PPC_ROLE` in `.env.local` (leave `WORLD_BUNDLE_DIR` unset). See the [bundle contract](../data/upstream/world-bundle/README.md) for the full schema and role rules.
+
 ### exe.dev VM: deploying and updating
 
 1. On the VM, ensure `/opt/tar-twin/.env` exists with `AUTH_MODE=exe`, fresh random secrets, `FACILITATOR_EMAILS` set to the operator email list, and file permissions set to `600`:
@@ -425,7 +456,7 @@ Open `http://127.0.0.1:8000/twin/` (or `https://tar-frozen-work-list.exe.xyz/twi
 3. **Plant Graph** loads the color-coded circle nodes and lets you expand full-screen or click **Explore in Neo4j**.
 4. **Matching Lab** shows the side-by-side deterministic vs AI decision example with 7-step mapping trace.
 5. **Clusters & Cut Line** lists shared-setup bundles with planner validation and interactive what-if budget controls.
-6. **Baseline & KPIs** shows match-rate readiness separately from freeze status and displays unvalidated value labels clearly.
+6. **Baseline & KPIs** shows match-rate readiness separately from freeze status, displays unvalidated value labels clearly, and shows **Unit 5A operating history** (**Not established** without a bundle, or **World Model v2 · Pinned bundle 2.0.0** with **Operating month** `T-0` to `T-12` and **View operating trends** opening `R-5102` when a bundle is attached).
 7. **TAR Controls** confirms `twin_write_through` is **ON** by default (and can be toggled **OFF** anytime to demonstrate strict Release One read-only fallback).
 
 ### Step 4: Run the scripted post-freeze late-scope simulation (local laptop only)
@@ -536,5 +567,5 @@ When replaying older workshop notes against `TAR-5A-2028`, use this 1-to-1 mappi
 - [docs/hosting.md](hosting.md): exe.dev architecture, 4 GB memory budget, threat model, and validation gates.
 - [docs/scenario-spec.md](scenario-spec.md): Unit 5A equipment, planted problems, and 11-minute demo walkthrough.
 - [docs/interactive-planning.md](interactive-planning.md): role matrix, workshop clock, injects, and 3-hour facilitator agenda.
-- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D25).
+- [docs/decisions.md](decisions.md): recorded architecture choices (D1 to D26).
 - [docs/beyond-workshop-value.md](beyond-workshop-value.md): industry value case, post-workshop roadmap, and `v1.0-workshop-baseline` revisit guide.

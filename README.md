@@ -171,7 +171,7 @@ apps/impactweb/     IMPACT Web API, CMMS module, React UI, and Dockerfile
 apps/twin/          Digital Twin API, Neo4j SHACL store, React UI (Relate WASM), and Dockerfile
 deploy/             Caddy reverse proxy config, landing page, and Neo4j + n10s + APOC Dockerfile
 jobs/               Scenario generator, DEXPI loader, matcher evaluator, late-scope simulator
-data/upstream/      Vendored read-only PPC unit5a-v1/ bundle (plant XMLs/JSONs, OT mapping, 18 context docs)
+data/upstream/      Read-only PPC upstream bundles: unit5a-v1/ (archived reference), unit5a-v2/ (domain slice), and world-bundle/ (D26 2.0.0 lock, parity vectors, contract)
 data/scenario/      Turnaround scenario JSONs, interactive P&ID SVGs, plot plan, work list, fixtures
 specs/              SHACL shapes and Quint workflow specifications
 scripts/            Validation checks, paired backup/restore, deploy, and project memory helpers
@@ -208,6 +208,11 @@ See [docs/hosting.md](docs/hosting.md) for the 4 GB exe.dev VM layout, security 
 | `DECIDER_MODEL` | Legacy decision model ID | empty |
 | `REASON_MODEL` | Explanation model for match reasons and optional planning answers | empty |
 | `TWIN_PLANNING_AI_ONLY` | Reserve configured models for Ask the Twin. Matching, graph queries and the labs use local logic or recorded examples. | `false` |
+| `WORLD_BUNDLE_DIR` | Local read-only directory path to a pinned PPC World Model v2 bundle (`2.0.0`). In Docker, mount it read-only via a local Compose override. See [bundle contract](data/upstream/world-bundle/README.md). | empty |
+| `WORLD_BUNDLE_URL` | Authenticated HTTPS address for a read-only World Model v2 bundle (used with `PPC_SESSION_TOKEN`) | empty |
+| `PPC_OBSERVABLE_API_URL` | Base URL for an authenticated PPC observable API when reading live evidence | empty |
+| `PPC_SESSION_TOKEN` | Bearer token for `WORLD_BUNDLE_URL` or `PPC_OBSERVABLE_API_URL` | empty |
+| `PPC_ROLE` | Role scope applied when reading World Model v2 operating history | `Planner` |
 | `NEO4J_URI` | Twin graph store | `bolt://neo4j:7687` |
 | `DATABASE_URL` | IMPACT Web PostgreSQL connection string | Compose Postgres URL |
 
